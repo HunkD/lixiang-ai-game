@@ -1,0 +1,321 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="color-scheme" content="dark light" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#040715" />
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#eef7ff" />
+    <meta name="format-detection" content="telephone=no" />
+    <meta
+      name="description"
+      content="《波浪试炼》是一款为理想汽车大屏设计的中文互动小游戏：和全新 3D 毛绒形象理想同学一起，驶入星环航道，按住上升、松开下降；慢车、施工路锥、施工围挡、限高架、高架桥底持续随机预载，部分障碍会周期伸缩，碰到上下边界不会出局，每越过 3 个障碍得 1 分。"
+    />
+    <title>波浪试炼 · 理想同学星环同行 · 理想大屏 AI 创意大赛</title>
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div id="app" data-ui="lobby">
+      <canvas id="scene" tabindex="-1" aria-hidden="true"></canvas>
+      <div class="vignette" aria-hidden="true"></div>
+
+      <header id="hud" class="hud" hidden>
+        <div class="score-panel" aria-label="已过关数">
+          <span class="hud-label">已过关</span>
+          <span class="score-number" id="scoreValue">0</span>
+          <span class="score-unit">关</span>
+        </div>
+
+        <div class="stage-panel" aria-label="当前关卡与障碍进度">
+          <div class="stage-row">
+            <span class="stage-label" id="stageLabel">第 1 关</span>
+            <span class="pips" id="pips" aria-hidden="true">
+              <span class="pip"></span>
+              <span class="pip"></span>
+              <span class="pip"></span>
+            </span>
+          </div>
+          <span class="pips-text" id="progressText">本关障碍 0 / 3</span>
+        </div>
+
+        <div class="hud-tools">
+          <button id="pauseBtn" class="hud-btn" type="button" aria-label="暂停游戏">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="6.2" y="4.5" width="4.1" height="15" rx="1.5"></rect>
+              <rect x="13.7" y="4.5" width="4.1" height="15" rx="1.5"></rect>
+            </svg>
+          </button>
+          <button
+            id="fullscreenHudBtn"
+            class="hud-btn fullscreen-btn"
+            type="button"
+            aria-label="进入全屏"
+            aria-pressed="false"
+          >
+            <svg class="icon-enter" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M9 4.5H4.5V9M15 4.5h4.5V9M9 19.5H4.5V15M15 19.5h4.5V15"></path>
+            </svg>
+            <svg class="icon-exit" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M4.5 9H9V4.5M19.5 9H15V4.5M4.5 15H9v4.5M19.5 15H15v4.5"></path>
+            </svg>
+          </button>
+        </div>
+      </header>
+
+      <div id="holdHint" class="hold-hint" hidden aria-hidden="true">
+        <span class="hint-chip"><b>按住</b>上升</span>
+        <span class="hint-sep"></span>
+        <span class="hint-chip"><b>松开</b>下降</span>
+      </div>
+
+      <section id="lobby" class="screen lobby" aria-labelledby="gameTitle">
+        <div class="lobby-top">
+          <div class="lobby-marks">
+            <span class="contest-tag">理想大屏 AI 创意大赛</span>
+            <span class="creator-chip">
+              <span class="creator-seal" aria-hidden="true">H</span>
+              <span>HunkD 作品</span>
+            </span>
+          </div>
+          <div class="lobby-tools">
+            <button
+              id="fullscreenLobbyBtn"
+              class="tool-btn fullscreen-btn"
+              type="button"
+              aria-label="进入全屏"
+              aria-pressed="false"
+            >
+              <svg class="icon-enter" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M9 4.5H4.5V9M15 4.5h4.5V9M9 19.5H4.5V15M15 19.5h4.5V15"></path>
+              </svg>
+              <svg class="icon-exit" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M4.5 9H9V4.5M19.5 9H15V4.5M4.5 15H9v4.5M19.5 15H15v4.5"></path>
+              </svg>
+              <span class="btn-label">全屏</span>
+            </button>
+            <button id="settingsLobbyBtn" class="tool-btn" type="button" aria-label="打开设置">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M4 7h9M17 7h3M4 17h3M11 17h9M4 12h3M11 12h9"></path>
+                <circle cx="15" cy="7" r="2"></circle>
+                <circle cx="9" cy="17" r="2"></circle>
+                <circle cx="9" cy="12" r="2"></circle>
+              </svg>
+              <span class="btn-label">设置</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="lobby-main">
+          <div class="hero-panel">
+            <p class="hero-kicker">
+              <svg class="hero-car" viewBox="0 0 64 26" aria-hidden="true">
+                <path d="M6 18h5l4-7c1.3-2.3 3.5-3.1 6-3.1h18.3c2.5 0 4.6.8 6 3.1l4.4 7H59c1.3 0 2 1 2 2.2v.8c0 1-.8 1.8-1.8 1.8H53" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"></path>
+                <path d="M7 22.8h9.2M28.4 22.8h15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" opacity=".55"></path>
+                <path class="lightbar" d="M12 15.8h38" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"></path>
+                <circle cx="22" cy="21" r="3.4" fill="currentColor"></circle>
+                <circle cx="48" cy="21" r="3.4" fill="currentColor"></circle>
+              </svg>
+              <span>理想同学 · 星环航道</span>
+            </p>
+            <h1 id="gameTitle" class="title" aria-label="波浪试炼">
+              <span class="title-main">波浪</span><span class="title-accent">试炼</span>
+            </h1>
+            <p class="title-en" aria-hidden="true">WAVE TRIAL · STAR RING EDITION</p>
+            <p class="tagline">
+              和理想同学一起破浪。<br />
+              <strong>按住上升，松开下降。</strong>每 3 个障碍得 1 分，障碍持续随机预载。
+            </p>
+
+            <ul class="hero-steps" aria-label="玩法要点">
+              <li><span class="step-key">按住</span><span>上升</span></li>
+              <li><span class="step-key">松开</span><span>下降</span></li>
+              <li><span class="step-key">每 3 个障碍</span><span>得 1 分</span></li>
+            </ul>
+
+            <button id="resumeBanner" class="resume-banner" type="button" hidden>
+              <span class="resume-mark" aria-hidden="true">续</span>
+              <span class="resume-copy">
+                <strong>上一局还在等你</strong>
+                <small id="resumeMeta">点击继续</small>
+              </span>
+              <span class="resume-go">继续试炼 <span aria-hidden="true">→</span></span>
+            </button>
+
+            <div class="lobby-actions">
+              <button id="startBtn" class="btn-primary" type="button">
+                <span class="btn-title">开始试炼</span>
+                <span class="btn-arrow" aria-hidden="true">→</span>
+              </button>
+            </div>
+            <p id="bestLine" class="best-line">本机最佳：还没有记录</p>
+          </div>
+        </div>
+
+        <div class="lobby-footer">
+          <p class="safety-note">建议驻车时游玩 · 请勿在驾驶中操作</p>
+          <p class="theme-note">深浅色自动跟随系统</p>
+        </div>
+      </section>
+
+      <div id="countdown" class="countdown-overlay" hidden aria-live="assertive" aria-atomic="true">
+        <p class="countdown-kicker" id="countdownKicker">准备破浪</p>
+        <div class="countdown-num" id="countdownNum">3</div>
+        <p class="countdown-sub" id="countdownSub">按住上升 · 松开下降 · 碰边不出局</p>
+      </div>
+
+      <div id="pauseOverlay" class="overlay" hidden>
+        <section class="modal pause-modal" role="dialog" aria-modal="true" aria-labelledby="pauseTitle">
+          <p class="modal-kicker" id="pauseKicker">试炼暂停中</p>
+          <h2 id="pauseTitle">喘口气，再破浪</h2>
+          <p class="modal-text" id="pauseMeta"></p>
+          <button id="resumeBtn" class="btn-primary btn-wide" type="button">继续试炼</button>
+          <div class="modal-actions">
+            <button id="restartBtn" class="btn-ghost" type="button">重新开始</button>
+            <button id="endRoundBtn" class="btn-ghost btn-danger" type="button">结束本局</button>
+          </div>
+          <button id="settingsPauseBtn" class="text-btn" type="button">设置与全屏</button>
+          <p class="modal-note">本局会自动保留，回来还能接着闯。</p>
+        </section>
+      </div>
+
+      <div id="settingsOverlay" class="overlay overlay-top" hidden>
+        <section
+          class="modal settings-modal"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="settingsTitle"
+        >
+          <div class="modal-head">
+            <div>
+              <p class="modal-kicker">作品信息与偏好</p>
+              <h2 id="settingsTitle">设置</h2>
+            </div>
+            <button id="settingsCloseBtn" class="modal-close" type="button" aria-label="关闭设置">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M6 6l12 12M18 6L6 18"></path>
+              </svg>
+            </button>
+          </div>
+
+          <div class="creator-card">
+            <span class="creator-card-seal" aria-hidden="true">H</span>
+            <div class="creator-card-copy">
+              <span class="field-label">创作者</span>
+              <strong id="creatorName">HunkD</strong>
+              <span id="creatorMeta">理想大屏 AI 创意大赛 · A 赛道互动游戏</span>
+            </div>
+          </div>
+
+          <div class="setting-list">
+            <label class="setting-row" for="soundToggle">
+              <span class="setting-copy">
+                <strong>游戏音效</strong>
+                <small>倒计时、过关与碰撞的短音效</small>
+              </span>
+              <input id="soundToggle" type="checkbox" class="switch-input" />
+              <span class="switch" aria-hidden="true"></span>
+            </label>
+            <label class="setting-row" for="calmToggle">
+              <span class="setting-copy">
+                <strong>舒缓动态</strong>
+                <small>减少背景粒子、速度线与震动</small>
+              </span>
+              <input id="calmToggle" type="checkbox" class="switch-input" />
+              <span class="switch" aria-hidden="true"></span>
+            </label>
+            <div class="setting-row setting-row-static">
+              <span class="setting-copy">
+                <strong>游戏主角</strong>
+                <small>理想同学 · 全新 3D 毛绒形象 · 星环同行</small>
+              </span>
+              <span class="status-chip">理想同学</span>
+            </div>
+            <div class="setting-row setting-row-static">
+              <span class="setting-copy">
+                <strong>深浅色</strong>
+                <small>自动跟随系统，无需刷新即可切换</small>
+              </span>
+              <span class="status-chip">跟随系统</span>
+            </div>
+            <div class="setting-row setting-row-static">
+              <span class="setting-copy">
+                <strong>手柄</strong>
+                <small id="gamepadStatus">支持标准映射蓝牙手柄 · 触屏随时可玩</small>
+              </span>
+              <span class="status-chip" id="gamepadChip">触屏优先</span>
+            </div>
+          </div>
+
+          <div class="settings-actions">
+            <button
+              id="fullscreenSettingsBtn"
+              class="btn-ghost fullscreen-btn"
+              type="button"
+              aria-label="进入全屏"
+              aria-pressed="false"
+            >
+              <span class="btn-label">进入全屏</span>
+            </button>
+            <button id="settingsDoneBtn" class="btn-primary" type="button">完成</button>
+          </div>
+          <p class="modal-note">
+            纯静态网页 · 无需登录 · 不采集个人信息 · 不读取车辆数据或调用车控能力
+          </p>
+        </section>
+      </div>
+
+      <div id="resultOverlay" class="overlay overlay-result" hidden>
+        <section
+          id="resultPanel"
+          class="modal result-modal"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="resultTitle"
+        >
+          <p class="modal-kicker">试炼结束</p>
+          <h2 id="resultTitle">本次成绩</h2>
+          <div class="result-score">
+            <span class="result-score-label">过关</span>
+            <strong id="resultScore">0</strong>
+            <span class="result-score-unit">关</span>
+          </div>
+          <p id="resultSub" class="modal-text"></p>
+          <div class="result-best-row">
+            <span>本机最佳</span>
+            <strong id="resultBest">0 关</strong>
+            <span class="record-badge" id="resultRecord" hidden>新纪录</span>
+          </div>
+          <div class="result-actions">
+            <button id="againBtn" class="btn-primary" type="button">再来一次</button>
+            <button id="resultHomeBtn" class="btn-ghost" type="button">返回首页</button>
+          </div>
+          <p class="modal-note">每越过 3 个障碍得 1 分；越过任意障碍后，后续障碍随机预载。</p>
+        </section>
+      </div>
+
+      <div id="rotateNotice" class="rotate-notice" hidden role="status" aria-live="polite">
+        <div class="rotate-icon" aria-hidden="true">
+          <svg viewBox="0 0 120 120">
+            <rect x="36" y="18" width="48" height="84" rx="12"></rect>
+            <path d="M86 43c10 7 16 16 16 27"></path>
+            <path d="M94 63l8 8 8-9"></path>
+            <circle cx="60" cy="91" r="3"></circle>
+          </svg>
+        </div>
+        <h2>请把屏幕横过来</h2>
+        <p>《波浪试炼》为车机大屏横屏体验<br />横屏后自动继续</p>
+      </div>
+
+      <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+    </div>
+
+    <noscript>
+      <div class="noscript">本游戏需要开启 JavaScript 才能运行，请在浏览器设置中启用后刷新页面。</div>
+    </noscript>
+    <script type="module" src="./src/main.js"></script>
+  </body>
+</html>

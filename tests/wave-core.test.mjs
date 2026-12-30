@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  CAR_CONVOY,
   GATE_COLORS,
   GATE_HALF_W,
   OBSTACLE_MOTION,
@@ -10,6 +11,7 @@ import {
   PLAYER_X,
   createRound,
   difficultyFor,
+  carConvoyAt,
   gateEdgesAt,
   generateObstacleChain,
   isChainSolvable,
@@ -106,7 +108,12 @@ test('generated obstacles cover all car-world types with matching collision styl
         assert.ok(gate.type in OBSTACLE_STYLE_BY_TYPE, `unknown type ${gate.type}`);
         assert.equal(gate.style, OBSTACLE_STYLE_BY_TYPE[gate.type]);
         const center = (gate.gapTop + gate.gapBottom) / 2;
-        if (gate.style === 'ground') {
+        if (gate.style === 'cars') {
+          assert.equal(gate.type, 'slowcar');
+          assert.ok(center <= 0.44 + 1e-6, `slow-car convoy at ${center}`);
+          assert.ok(gate.gapBottom + CAR_CONVOY.totalHeight <= 1 + 1e-9);
+        } else if (gate.style === 'ground') {
+          assert.equal(gate.type, 'cones');
           assert.ok(center <= 0.44 + 1e-6, `ground hazard at ${center}`);
           assert.ok(1 - gate.gapBottom >= 0.3, 'ground hazards must be tall');
         } else if (gate.style === 'overhead') {
@@ -124,7 +131,7 @@ test('generated obstacles cover all car-world types with matching collision styl
   for (const type of ['slowcar', 'cones', 'roadwork', 'gantry', 'overpass']) {
     assert.ok(types.has(type), `expected to encounter ${type}`);
   }
-  assert.deepEqual([...styles].sort(), ['gate', 'ground', 'overhead']);
+  assert.deepEqual([...styles].sort(), ['cars', 'gate', 'ground', 'overhead']);
 });
 
 test('generated obstacle chains are reachable across the whole difficulty curve', () => {
@@ -162,9 +169,8 @@ test('difficulty never gets easier as the score climbs', () => {
   }
 });
 
-test('slow cars stretch like a retracting traffic jam without closing planned gaps', () => {
+test('cones, roadwork and gantries stretch without closing planned gaps', () => {
   const cases = [
-    { type: 'slowcar', style: 'ground', gapTop: 0.18, gapBottom: 0.48, moving: ['gapBottom'] },
     { type: 'cones', style: 'ground', gapTop: 0.18, gapBottom: 0.5, moving: ['gapBottom'] },
     {
       type: 'roadwork',
@@ -213,8 +219,54 @@ test('slow cars stretch like a retracting traffic jam without closing planned ga
       }
     }
   }
-  assert.ok(OBSTACLE_MOTION.slowcar.amplitude > 0.05);
   assert.equal(OBSTACLE_MOTION.overpass.amplitude, 0);
+});
+
+test('slow-car convoy shows 2–3 stacked side-view cars without closing the safe gap', () => {
+  assert.equal(CAR_CONVOY.lanes, 3);
+  assert.equal(
+    CAR_CONVOY.totalHeight,
+    3 * CAR_CONVOY.carHeight + 2 * CAR_CONVOY.gap,
+  );
+  assert.equal(OBSTACLE_MOTION.slowcar.amplitude, CAR_CONVOY.step);
+
+  const gate = {
+    type: 'slowcar',
+    style: 'cars',
+    seed: 0.37,
+    arrival: 7,
+    gapTop: 0.2,
+    gapBottom: 0.48,
+    gapHalf: 0.14,
+  };
+  const motion = OBSTACLE_MOTION.slowcar;
+  let minTop = Infinity;
+  let maxTop = -Infinity;
+  let minHeight = Infinity;
+  let maxHeight = -Infinity;
+  for (let index = 0; index <= 120; index += 1) {
+    const band = carConvoyAt(gate, gate.arrival + (motion.period * index) / 120);
+    assert.ok(band.top >= gate.gapBottom - 1e-9, 'the car band never enters the certified gap');
+    assert.ok(band.bottom <= 1 + 1e-9);
+    assert.ok(
+      Math.abs(band.bottom - (gate.gapBottom + CAR_CONVOY.totalHeight)) < 1e-9,
+      'the bottom of the convoy stays fixed',
+    );
+    minTop = Math.min(minTop, band.top);
+    maxTop = Math.max(maxTop, band.top);
+    minHeight = Math.min(minHeight, band.bottom - band.top);
+    maxHeight = Math.max(maxHeight, band.bottom - band.top);
+  }
+  assert.ok(maxTop - minTop > CAR_CONVOY.step * 0.9, 'the top lane visibly extends and retracts');
+  assert.ok(
+    Math.abs(maxHeight - CAR_CONVOY.totalHeight) < CAR_CONVOY.step * 0.05,
+    'all three lanes show at full extension',
+  );
+  assert.ok(
+    Math.abs(minHeight - (2 * CAR_CONVOY.carHeight + CAR_CONVOY.gap)) <
+      CAR_CONVOY.step * 0.05,
+    'the retracted band is exactly two cars high',
+  );
 });
 
 test('greedy controller clears a long streaming chain for every tested seed', () => {
@@ -347,11 +399,11 @@ test('roadwork gates collide above and below their gap', () => {
   assert.equal(state.score, 0);
 });
 
-test('slow cars and cones are ground hazards with no top block', () => {
+test('cone barriers are ground hazards with no top block', () => {
   // Hitting the ground obstacle from below ends the round.
   const hitState = createRound({ rng: mulberry32(7101) });
   const hitGate = hitState.gates[0];
-  hitGate.type = 'slowcar';
+  hitGate.type = 'cones';
   hitGate.style = 'ground';
   hitGate.gapTop = 0.5;
   hitGate.gapBottom = 0.7;
@@ -395,22 +447,22 @@ test('slow cars and cones are ground hazards with no top block', () => {
   assert.equal(safeState.phase, 'playing');
 });
 
-test('slow-car collision follows the stretching edge, not the resting gap', () => {
+test('slow-car collision follows the 2/3-lane convoy band', () => {
   function run(seed) {
     const state = createRound({ rng: mulberry32(9001) });
     const gate = state.gates[0];
     Object.assign(gate, {
       type: 'slowcar',
-      style: 'ground',
-      gapTop: 0.18,
+      style: 'cars',
+      gapTop: 0.2,
       gapBottom: 0.48,
-      gapHalf: 0.15,
+      gapHalf: 0.14,
       seed,
     });
     putPlayerJustBefore(state, gate, 0.6);
-    // This is below the resting gap's lower edge, but inside the extra room
-    // opened when the barrier retracts.
-    state.y = 0.529;
+    // This overlaps the top lane at full extension, but clears the two-car
+    // band when the top car retracts.
+    state.y = 0.47;
     setHold(state, true);
     let crash = null;
     let cleared = false;
@@ -423,13 +475,13 @@ test('slow-car collision follows the stretching edge, not the resting gap', () =
   }
 
   const retracted = run(0.5);
-  assert.equal(retracted.crash, null, 'the retracted barrier leaves extra room');
+  assert.equal(retracted.crash, null, 'the retracted two-car band clears this height');
   assert.equal(retracted.cleared, true);
   assert.equal(retracted.state.phase, 'playing');
   assert.equal(retracted.state.passed[0].id, retracted.gate.id);
 
   const extended = run(0);
-  assert.ok(extended.crash, 'the fully extended barrier still blocks the extra room');
+  assert.ok(extended.crash, 'the fully extended three-car band blocks this height');
   assert.equal(extended.crash.reason, 'gate');
   assert.equal(extended.crash.gateId, extended.gate.id);
   assert.equal(extended.state.phase, 'ended');
@@ -541,7 +593,7 @@ test('in-progress streaming snapshots serialize and restore including passed obs
   assert.ok(state.passed.length >= 1);
   const restored = restoreRound(serializeRound(state));
   assert.ok(restored);
-  assert.equal(restored.version, 3);
+  assert.equal(restored.version, 4);
   assert.equal(restored.score, state.score);
   assert.equal(restored.stage, state.stage);
   assert.equal(restored.obstaclesCleared, state.obstaclesCleared);
@@ -569,6 +621,7 @@ test('invalid and old-format saved snapshots are rejected without throwing', () 
   assert.equal(restoreRound({}), null);
   assert.equal(restoreRound({ ...fresh, version: 1 }), null);
   assert.equal(restoreRound({ ...fresh, version: 2 }), null);
+  assert.equal(restoreRound({ ...fresh, version: 3 }), null);
   assert.equal(restoreRound({ ...fresh, score: 'oops' }), null);
   assert.equal(restoreRound({ ...fresh, gates: [] }), null);
   assert.equal(restoreRound({ ...fresh, passed: null }), null);
@@ -616,7 +669,7 @@ test('round starts with a continuous queue and zero score', () => {
   assert.equal(state.stageProgress, 0);
   assert.equal(state.obstaclesCleared, 0);
   assert.equal(state.phase, 'playing');
-  assert.equal(state.version, 3);
+  assert.equal(state.version, 4);
   assert.equal(state.gates.length, PRELOAD_AHEAD);
   assert.deepEqual(state.passed, []);
   assert.ok(Object.values(OBSTACLE_STYLE_BY_TYPE).includes(state.gates[0].style));

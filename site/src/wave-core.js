@@ -1,6 +1,6 @@
 import { OBSTACLES_PER_POINT, PRELOAD_AHEAD } from './config.js';
 
-export const STATE_VERSION = 3;
+export const STATE_VERSION = 4;
 export const PLAYER_X = 0.28;
 export const PLAYER_HALF_W = 0.009;
 export const GATE_HALF_W = 0.022;
@@ -8,18 +8,32 @@ export const PLAYER_RADIUS = 0.032;
 export const GATE_COLORS = 3;
 
 export const OBSTACLE_STYLE_BY_TYPE = Object.freeze({
-  slowcar: 'ground',
+  slowcar: 'cars',
   cones: 'ground',
   roadwork: 'gate',
   gantry: 'overhead',
   overpass: 'overhead',
 });
 
+// The slow-car convoy is a band of 2-3 side-view cars stacked in adjacent
+// lanes. At the retracted phase the top lane is hidden, leaving two cars; at
+// full extension all three lanes are present. The band's bottom is fixed and
+// its top moves down, so the certified safe gap above never shrinks.
+const CAR_LANE_HEIGHT = 0.045;
+const CAR_LANE_GAP = 0.01;
+export const CAR_CONVOY = Object.freeze({
+  lanes: 3,
+  carHeight: CAR_LANE_HEIGHT,
+  gap: CAR_LANE_GAP,
+  step: CAR_LANE_HEIGHT + CAR_LANE_GAP,
+  totalHeight: 3 * CAR_LANE_HEIGHT + 2 * CAR_LANE_GAP,
+});
+
 // Vertical "stretch" for each obstacle type. The movement always withdraws
 // from the planned safe gap, so a player who follows the generated gap stays
 // safe at every phase. The planned gap itself never gets narrower.
 export const OBSTACLE_MOTION = Object.freeze({
-  slowcar: Object.freeze({ amplitude: 0.09, period: 2.4 }),
+  slowcar: Object.freeze({ amplitude: CAR_CONVOY.step, period: 2.4 }),
   cones: Object.freeze({ amplitude: 0.055, period: 1.9 }),
   roadwork: Object.freeze({ amplitude: 0.04, period: 2.7 }),
   gantry: Object.freeze({ amplitude: 0.07, period: 2.1 }),
@@ -114,6 +128,24 @@ export function gateEdgesAt(gate, elapsed) {
     gapBottom += Math.min(stretch, bottomRoom);
   }
   return { gapTop, gapBottom };
+}
+
+/**
+ * Current vertical band of the slow-car convoy. `top` moves down by at most
+ * one lane as the top car retracts, while `bottom` stays fixed. The nominal
+ * safe gap above gate.gapBottom is therefore always safe.
+ */
+export function carConvoyAt(gate, elapsed) {
+  const motion = OBSTACLE_MOTION.slowcar;
+  const arrival = Number.isFinite(gate.arrival) ? gate.arrival : 0;
+  let stretch = 0;
+  if (Number.isFinite(gate.seed) && Number.isFinite(elapsed)) {
+    const phase = ((elapsed - arrival) / motion.period) * Math.PI * 2 + gate.seed * Math.PI * 2;
+    stretch = motion.amplitude * (0.5 - 0.5 * Math.cos(phase));
+  }
+  const bottom = Math.min(1, gate.gapBottom + CAR_CONVOY.totalHeight);
+  const top = Math.min(bottom, gate.gapBottom + Math.min(stretch, CAR_CONVOY.step));
+  return { top, bottom };
 }
 
 function safeCenterHalfWidth(gapHalf, difficulty) {
@@ -485,18 +517,27 @@ export function stepRound(state, dt, rng = Math.random) {
       const gateX = PLAYER_X + (gate.arrival - state.elapsed) / gateCrossTime(gate, difficulty);
       const overlapping = Math.abs(gateX - PLAYER_X) <= GATE_HALF_W + PLAYER_HALF_W + EPSILON;
       if (!overlapping) continue;
-      const edges = gateEdgesAt(gate, state.elapsed);
       let insideGap;
-      if (gate.style === 'ground') {
-        // Slow cars / cones sit at the bottom of the road: stay above them.
-        insideGap = state.y <= edges.gapBottom - PLAYER_RADIUS + EPSILON;
-      } else if (gate.style === 'overhead') {
-        // Gantries / overpasses hang from the top: stay below them.
-        insideGap = state.y >= edges.gapTop + PLAYER_RADIUS - EPSILON;
-      } else {
+      if (gate.style === 'cars') {
+        // Only the car body band is solid; the gap above is the certified
+        // route and the space below the cars is also open.
+        const convoy = carConvoyAt(gate, state.elapsed);
         insideGap =
-          state.y >= edges.gapTop + PLAYER_RADIUS - EPSILON &&
-          state.y <= edges.gapBottom - PLAYER_RADIUS + EPSILON;
+          state.y <= convoy.top - PLAYER_RADIUS + EPSILON ||
+          state.y >= convoy.bottom + PLAYER_RADIUS - EPSILON;
+      } else {
+        const edges = gateEdgesAt(gate, state.elapsed);
+        if (gate.style === 'ground') {
+          // Cone barriers sit at the bottom of the road: stay above them.
+          insideGap = state.y <= edges.gapBottom - PLAYER_RADIUS + EPSILON;
+        } else if (gate.style === 'overhead') {
+          // Gantries / overpasses hang from the top: stay below them.
+          insideGap = state.y >= edges.gapTop + PLAYER_RADIUS - EPSILON;
+        } else {
+          insideGap =
+            state.y >= edges.gapTop + PLAYER_RADIUS - EPSILON &&
+            state.y <= edges.gapBottom - PLAYER_RADIUS + EPSILON;
+        }
       }
       if (!insideGap) {
         hitGate = gate;

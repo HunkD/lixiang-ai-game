@@ -1,5 +1,6 @@
 import { APP, OBSTACLES_PER_POINT } from './config.js';
 import {
+  CAR_CONVOY,
   PLAYER_RADIUS,
   PLAYER_X,
   createRound,
@@ -1082,7 +1083,13 @@ function init() {
         // into its blocked vertical area, letting the normal collision code
         // end the round. Boundaries are no longer a way to end a round.
         gate.arrival = round.elapsed;
-        round.y = gate.style === 'ground' ? 1 - PLAYER_RADIUS : PLAYER_RADIUS;
+        if (gate.style === 'ground') {
+          round.y = 1 - PLAYER_RADIUS;
+        } else if (gate.style === 'cars') {
+          round.y = gate.gapBottom + CAR_CONVOY.totalHeight * 0.5;
+        } else {
+          round.y = PLAYER_RADIUS;
+        }
       },
       startRound: () => startRound(),
     };

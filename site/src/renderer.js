@@ -1,4 +1,4 @@
-import { GATE_HALF_W, PLAYER_X, gateEdgesAt } from './wave-core.js';
+import { CAR_CONVOY, GATE_HALF_W, PLAYER_X, carConvoyAt, gateEdgesAt } from './wave-core.js';
 
 const TAU = Math.PI * 2;
 const DISPLAY_FONT =
@@ -154,86 +154,96 @@ function roundRectPath(ctx, x, y, width, height, radius) {
   ctx.closePath();
 }
 
-/** Reusable rear-view car sprite, drawn once and stamped for the slow-car jam. */
+/** Reusable side-view car sprite, drawn once and stamped into the slow-car lanes. */
 function buildCarSprite() {
   const sprite = document.createElement('canvas');
   sprite.width = 256;
-  sprite.height = 192;
+  sprite.height = 112;
   const ctx = sprite.getContext('2d');
-  const centerX = 128;
-  const carWidth = 220;
-  const carHeight = carWidth * 0.62;
-  const baseY = 104;
+  const outline = 'rgba(8, 22, 48, 0.72)';
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
 
-  ctx.fillStyle = '#eaf3ff';
-  roundRectPath(
-    ctx,
-    centerX - carWidth / 2,
-    baseY - carHeight * 0.34,
-    carWidth,
-    carHeight * 0.76,
-    carWidth * 0.12,
-  );
+  // Lower body, with a contrasting side-view outline and a darker sill.
+  roundRectPath(ctx, 6, 42, 244, 42, 18);
+  ctx.fillStyle = '#c7e2ff';
   ctx.fill();
-  ctx.fillStyle = '#b7c9e0';
-  roundRectPath(
-    ctx,
-    centerX - carWidth * 0.31,
-    baseY - carHeight * 0.62,
-    carWidth * 0.62,
-    carHeight * 0.42,
-    carWidth * 0.1,
-  );
+  ctx.strokeStyle = outline;
+  ctx.lineWidth = 4;
+  ctx.stroke();
+  roundRectPath(ctx, 18, 67, 214, 12, 6);
+  ctx.fillStyle = 'rgba(74, 111, 154, 0.6)';
   ctx.fill();
-  ctx.fillStyle = '#122033';
-  roundRectPath(
-    ctx,
-    centerX - carWidth * 0.25,
-    baseY - carHeight * 0.56,
-    carWidth * 0.5,
-    carHeight * 0.24,
-    carWidth * 0.05,
-  );
+
+  // Roofline and cabin.
+  ctx.beginPath();
+  ctx.moveTo(50, 58);
+  ctx.quadraticCurveTo(66, 25, 86, 18);
+  ctx.lineTo(140, 18);
+  ctx.quadraticCurveTo(160, 22, 194, 58);
+  ctx.closePath();
+  ctx.fillStyle = '#a9cdf2';
   ctx.fill();
-  ctx.fillStyle = '#ff5a45';
-  roundRectPath(
-    ctx,
-    centerX - carWidth * 0.43,
-    baseY - carHeight * 0.07,
-    carWidth * 0.2,
-    carHeight * 0.14,
-    carWidth * 0.035,
-  );
+  ctx.strokeStyle = outline;
+  ctx.lineWidth = 4;
+  ctx.stroke();
+
+  // Side windows; dark glass stays readable on both light and dark lanes.
+  ctx.fillStyle = '#10233b';
+  ctx.beginPath();
+  ctx.moveTo(68, 50);
+  ctx.lineTo(86, 26);
+  ctx.lineTo(112, 26);
+  ctx.lineTo(112, 50);
+  ctx.closePath();
   ctx.fill();
-  roundRectPath(
-    ctx,
-    centerX + carWidth * 0.23,
-    baseY - carHeight * 0.07,
-    carWidth * 0.2,
-    carHeight * 0.14,
-    carWidth * 0.035,
-  );
+  ctx.beginPath();
+  ctx.moveTo(120, 50);
+  ctx.lineTo(120, 26);
+  ctx.lineTo(137, 26);
+  ctx.lineTo(166, 50);
+  ctx.closePath();
   ctx.fill();
-  ctx.fillStyle = 'rgba(255,255,255,.88)';
-  ctx.fillRect(
-    centerX - carWidth * 0.14,
-    baseY + carHeight * 0.13,
-    carWidth * 0.28,
-    carHeight * 0.13,
-  );
-  ctx.fillStyle = '#0a1220';
-  ctx.fillRect(
-    centerX - carWidth * 0.47,
-    baseY + carHeight * 0.28,
-    carWidth * 0.15,
-    carHeight * 0.18,
-  );
-  ctx.fillRect(
-    centerX + carWidth * 0.32,
-    baseY + carHeight * 0.28,
-    carWidth * 0.15,
-    carHeight * 0.18,
-  );
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(88, 30);
+  ctx.lineTo(108, 30);
+  ctx.moveTo(124, 30);
+  ctx.lineTo(139, 30);
+  ctx.stroke();
+
+  // Wheels.
+  for (const wheelX of [58, 196]) {
+    ctx.fillStyle = '#081321';
+    ctx.beginPath();
+    ctx.arc(wheelX, 86, 20, 0, TAU);
+    ctx.fill();
+    ctx.fillStyle = '#b5c9df';
+    ctx.beginPath();
+    ctx.arc(wheelX, 86, 9, 0, TAU);
+    ctx.fill();
+    ctx.fillStyle = '#3a516b';
+    ctx.beginPath();
+    ctx.arc(wheelX, 86, 3.5, 0, TAU);
+    ctx.fill();
+  }
+
+  // Rear brake light and front headlight.
+  ctx.fillStyle = '#ff6452';
+  roundRectPath(ctx, 7, 54, 8, 9, 3);
+  ctx.fill();
+  ctx.fillStyle = '#ffd66b';
+  roundRectPath(ctx, 236, 54, 11, 9, 3);
+  ctx.fill();
+
+  // A simple door seam helps read the car as a side view at small sizes.
+  ctx.strokeStyle = 'rgba(8, 22, 48, 0.35)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(115, 24);
+  ctx.lineTo(115, 79);
+  ctx.stroke();
   return sprite;
 }
 
@@ -1138,41 +1148,11 @@ export class Renderer {
       ctx.restore();
     };
 
-    if (type === 'slowcar' && style === 'ground') {
-      withBlockClip(gapBottomY, bottomY, (blockHeight) => {
-        // Lane dashes behind a rear-view car with brake lights.
-        ctx.strokeStyle = 'rgba(255, 219, 137, 0.34)';
-        ctx.lineWidth = Math.max(1, gateWidth * 0.035);
-        ctx.setLineDash([Math.max(4, gateWidth * 0.16), Math.max(3, gateWidth * 0.12)]);
-        for (const side of [-0.42, 0.42]) {
-          const dashX = x + gateWidth * side;
-          ctx.beginPath();
-          ctx.moveTo(dashX, gapBottomY + blockHeight * 0.1);
-          ctx.lineTo(dashX, bottomY - blockHeight * 0.08);
-          ctx.stroke();
-        }
-        ctx.setLineDash([]);
-
-        // A queue of slow cars rides the moving barrier. As the block extends
-        // upward more cars are revealed; as it retracts they disappear into
-        // the block, which reads as a telescoping traffic jam.
-        const sprite = this.carSprite;
-        if (sprite) {
-          const targetWidth = gateWidth * 0.86;
-          const targetHeight = targetWidth * (sprite.height / sprite.width);
-          const spacing = targetHeight * 0.88;
-          const count = Math.min(10, Math.ceil(blockHeight / spacing) + 1);
-          for (let index = 0; index < count; index += 1) {
-            const carTop = gapBottomY - targetHeight * 0.04 + index * spacing;
-            ctx.drawImage(sprite, x - targetWidth / 2, carTop, targetWidth, targetHeight);
-          }
-        }
-      });
-    } else if (type === 'cones' && style === 'ground') {
+    if (type === 'cones' && style === 'ground') {
       withBlockClip(gapBottomY, bottomY, (blockHeight) => {
         const bandHeight = Math.min(blockHeight * 0.16, gateWidth * 0.16);
         drawHazardBand(gapBottomY, bandHeight, gapBottomY, bottomY);
-        // Cones ride just under the moving top edge, like the slow-car queue.
+        // Cones ride just under the moving top edge.
         const coneHeight = Math.min(
           gateWidth * 0.36,
           Math.max(3, (blockHeight - bandHeight) * 0.36),
@@ -1291,6 +1271,33 @@ export class Renderer {
     ctx.restore();
   }
 
+  drawCarConvoy(ctx, m, xNorm, top, bottom, options = {}) {
+    if (!(bottom > top)) return;
+    const x = xNorm * m.w;
+    const halfWidth = GATE_HALF_W * m.w;
+    const left = x - halfWidth;
+    const right = x + halfWidth;
+    if (right < -m.h * 0.05 || left > m.w + m.h * 0.05) return;
+    const sprite = this.carSprite;
+    if (!sprite) return;
+    const topY = m.top + top * m.corridorHeight;
+    const bottomY = m.top + bottom * m.corridorHeight;
+    const laneHeight = CAR_CONVOY.carHeight * m.corridorHeight;
+    const laneGap = CAR_CONVOY.gap * m.corridorHeight;
+
+    ctx.save();
+    ctx.globalAlpha = options.alpha ?? 1;
+    ctx.beginPath();
+    ctx.rect(left, topY, right - left, bottomY - topY);
+    ctx.clip();
+    for (let lane = 0; lane < CAR_CONVOY.lanes; lane += 1) {
+      const laneTop = bottomY - (lane + 1) * laneHeight - lane * laneGap;
+      if (laneTop + laneHeight <= topY) break;
+      ctx.drawImage(sprite, left, laneTop, right - left, laneHeight);
+    }
+    ctx.restore();
+  }
+
   drawGates(ctx, round, m) {
     const passed = Array.isArray(round.passed) ? round.passed : [];
     const gates = [...round.gates, ...passed].sort((a, b) => b.arrival - a.arrival);
@@ -1301,6 +1308,13 @@ export class Renderer {
           : round.difficulty.crossTime;
       const xNorm = PLAYER_X + (gate.arrival - round.elapsed) / crossTime;
       if (xNorm < -0.15 || xNorm > 1.25) continue;
+      if (gate.style === 'cars') {
+        const convoy = carConvoyAt(gate, round.elapsed);
+        this.drawCarConvoy(ctx, m, xNorm, convoy.top, convoy.bottom, {
+          alpha: gate.passed ? 0.84 : 1,
+        });
+        continue;
+      }
       const edges = gateEdgesAt(gate, round.elapsed);
       this.drawGate(ctx, m, xNorm, edges.gapTop, edges.gapBottom, gate.colorIndex, gate.seed, {
         alpha: gate.passed ? 0.84 : 1,
@@ -1405,17 +1419,27 @@ export class Renderer {
     };
     const demoPlayerX = 0.72;
     const gates = [
-      { gx: 0.535, colorIndex: 0, type: 'slowcar', style: 'ground' },
+      { gx: 0.535, colorIndex: 0, type: 'slowcar', style: 'cars' },
       { gx: 0.655, colorIndex: 1, type: 'gantry', style: 'overhead' },
       { gx: 0.86, colorIndex: 2, type: 'roadwork', style: 'gate' },
     ];
     for (const { gx, colorIndex, type, style } of gates) {
       const center = waveAt(gx);
       const half = 0.19;
-      const edges = gateEdgesAt(
-        { type, style, seed: gx, arrival: 0, gapTop: center - half, gapBottom: center + half },
-        time,
-      );
+      const demoGate = {
+        type,
+        style,
+        seed: gx,
+        arrival: 0,
+        gapTop: center - half,
+        gapBottom: center + half,
+      };
+      if (style === 'cars') {
+        const convoy = carConvoyAt(demoGate, time);
+        this.drawCarConvoy(ctx, m, gx, convoy.top, convoy.bottom, { alpha: 0.92 });
+        continue;
+      }
+      const edges = gateEdgesAt(demoGate, time);
       this.drawGate(ctx, m, gx, edges.gapTop, edges.gapBottom, colorIndex, gx, {
         alpha: 0.92,
         type,

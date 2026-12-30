@@ -208,9 +208,6 @@ node --test tests/wave-core.test.mjs tests/frontend-budget.test.mjs
 
 ```text
 competitions/2027-wave-trial/
-├── .github/
-│   └── workflows/
-│       └── deploy-pages.yml    ← main 分支更新时把 site/ 自动发布到 GitHub Pages
 ├── README.md
 ├── serve.sh
 ├── docs/
@@ -240,13 +237,13 @@ competitions/2027-wave-trial/
 
 仓库：<https://github.com/HunkD/lixiang-ai-game>
 
-仓库根目录包含 `site/`、`docs/`、`tests/` 和 README。GitHub Actions 工作流 `.github/workflows/deploy-pages.yml` 在 `main` 分支更新时，用官方 Pages Actions 把 `site/` 作为纯静态站点发布；不运行后端，也不需要浏览器端构建。仓库 Pages 的 Source 使用 **GitHub Actions**。
+部署方式：GitHub Pages 的 Source 为 **`gh-pages` 分支根目录**，不使用依赖 runner 的自动部署工作流。`main` 分支保存源码、测试、文档和 `site/`；`gh-pages` 分支只保存 `site/` 的发布文件（`index.html` 位于该分支根目录）。
 
 更新方法：
 
-1. 在本地修改 `site/` 并跑测试。
-2. 提交并推送到 `main` 分支；Actions 会自动重新部署。
-3. 在仓库 Actions 页面查看部署是否成功，完成后访问上面的公开地址。
+1. 在 `main` 分支修改 `site/` 并跑测试。
+2. 把 `site/` 的完整内容同步覆盖到 `gh-pages` 分支根目录并推送。
+3. 等待 GitHub Pages 自身的分支构建完成，然后访问上面的公开地址验证。
 
 注意：`*.github.io` 在中国大陆部分网络和车机网络下的访问速度需要实车确认；如果车机网络不稳定，可以保留国内静态托管作为镜像，下面的 EdgeOne 部署方式仍然可用。
 

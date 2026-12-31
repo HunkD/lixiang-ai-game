@@ -5,6 +5,7 @@ import {
   PLAYER_X,
   carConvoyAt,
   gateEdgesAt,
+  opponentObstacleScale,
 } from './wave-core.js';
 
 const TAU = Math.PI * 2;
@@ -930,8 +931,9 @@ export class Renderer {
     const style =
       options.style === 'ground' || options.style === 'overhead' ? options.style : 'gate';
     const type = options.type ?? null;
+    const scale = options.scale ?? 1;
     const x = xNorm * m.w;
-    const halfWidth = GATE_HALF_W * m.w;
+    const halfWidth = GATE_HALF_W * scale * m.w;
     const left = x - halfWidth;
     const right = x + halfWidth;
     const gateWidth = right - left;
@@ -1336,6 +1338,7 @@ export class Renderer {
         alpha: gate.passed ? 0.84 : 1,
         type: gate.type,
         style: gate.style,
+        scale: opponentObstacleScale(gate),
       });
     }
   }

@@ -334,6 +334,11 @@ test('second-screen player can add every obstacle type with a reachable generate
       assert.equal(state.gates.length, beforeCount + 1);
       assert.equal(state.gates[state.gates.length - 1], result.gate);
       assert.ok(result.gate.arrival > previousLastArrival);
+      assert.ok(
+        result.gate.gapHalf < state.difficulty.gapHalf,
+        `${type} should be harder than the current random difficulty`,
+      );
+      assert.ok(result.gate.gapHalf >= 0.12);
       const center = (result.gate.gapTop + result.gate.gapBottom) / 2;
       if (type === 'slowcar' || type === 'cones') {
         assert.ok(center <= 0.44 + 1e-9);
@@ -364,6 +369,7 @@ test('second-screen additions stay reachable late in an active run', () => {
     const added = addObstacleToQueue(state, type, mulberry32(4700 + index));
     assert.equal(added.ok, true);
     assert.equal(state.gates[state.gates.length - 1].type, type);
+    assert.ok(added.gate.gapHalf < state.difficulty.gapHalf);
     assert.ok(
       isChainSolvable({
         startY: state.y,

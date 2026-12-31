@@ -21,6 +21,11 @@
         --dial: rgba(5, 13, 34, 0.94);
         --control: rgba(255, 255, 255, 0.055);
         --glow: rgba(119, 214, 255, 0.22);
+        --tone-slowcar: #ffd27a;
+        --tone-cones: #ff9b63;
+        --tone-roadwork: #8de3a1;
+        --tone-gantry: #77d6ff;
+        --tone-overpass: #c2a4ff;
       }
       @media (prefers-color-scheme: light) {
         :root {
@@ -34,6 +39,11 @@
           --dial: rgba(255, 255, 255, 0.86);
           --control: rgba(255, 255, 255, 0.64);
           --glow: rgba(71, 145, 255, 0.14);
+          --tone-slowcar: #a75b08;
+          --tone-cones: #c24f0a;
+          --tone-roadwork: #137a4a;
+          --tone-gantry: #0066cc;
+          --tone-overpass: #6938cc;
         }
       }
       * { box-sizing: border-box; }
@@ -170,6 +180,7 @@
         min-height: clamp(42px, 5.4vmin, 58px);
         padding: clamp(5px, 0.7vmin, 8px) clamp(7px, 0.9vmin, 11px);
         border: 1px solid var(--line);
+        border-left: 2px solid var(--tone);
         border-radius: clamp(10px, 1.4vmin, 16px);
         background: var(--control);
         color: var(--fg);
@@ -189,12 +200,12 @@
         width: clamp(22px, 2.4vmin, 30px);
         aspect-ratio: 1;
         border-radius: 50%;
-        border: 1px solid var(--line);
-        background: var(--glow);
-        color: var(--gold);
+        background: var(--tone);
+        color: var(--bg);
         font-size: clamp(11px, 1.2vmin, 15px);
+        font-weight: 800;
       }
-      .plus { margin-left: auto; color: var(--cyan); font-weight: 800; }
+      .plus { margin-left: auto; color: var(--tone); font-weight: 800; }
       .feedback {
         margin: 0;
         color: var(--muted);
@@ -426,7 +437,7 @@
       arsenalEl.innerHTML = Object.entries(OBSTACLES)
         .map(
           ([type, [label, glyph]]) =>
-            `<button type="button" class="obstacle-btn" data-type="${type}" disabled><span class="glyph" aria-hidden="true">${glyph}</span><span>${label}</span><span class="plus" aria-hidden="true">＋</span></button>`,
+            `<button type="button" class="obstacle-btn" data-type="${type}" style="--tone:var(--tone-${type})" disabled><span class="glyph" aria-hidden="true">${glyph}</span><span>${label}</span><span class="plus" aria-hidden="true">＋</span></button>`,
         )
         .join("");
       const obstacleButtons = [...arsenalEl.querySelectorAll(".obstacle-btn")];

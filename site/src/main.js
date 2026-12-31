@@ -261,11 +261,11 @@ function publishDisplay(statusOverride = null) {
   });
 }
 
-let lastRemoteRequestId = null;
+const handledRemoteIds = new Set();
 
 function handleRemoteObstacle(request) {
-  if (!request || request.id === lastRemoteRequestId) return;
-  lastRemoteRequestId = request.id;
+  if (!request || handledRemoteIds.has(request.id)) return;
+  handledRemoteIds.add(request.id);
   let result;
   try {
     const active =

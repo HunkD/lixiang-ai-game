@@ -9,6 +9,7 @@ import {
   PLAYER_HALF_W,
   PLAYER_RADIUS,
   PLAYER_X,
+  addObstacleToQueue,
   createRound,
   difficultyFor,
   carConvoyAt,
@@ -20,7 +21,11 @@ import {
   setHold,
   stepRound,
 } from '../site/src/wave-core.js';
-import { OBSTACLES_PER_POINT, PRELOAD_AHEAD } from '../site/src/config.js';
+import {
+  OBSTACLES_PER_POINT,
+  PRELOAD_AHEAD,
+  REMOTE_QUEUE_LIMIT,
+} from '../site/src/config.js';
 
 function mulberry32(seed) {
   let value = seed >>> 0;
@@ -311,6 +316,127 @@ test('clearing one obstacle immediately preloads exactly one new future obstacle
     state.gates[state.gates.length - 1].arrival - state.elapsed >
       (1.12 - PLAYER_X) * state.difficulty.crossTime,
     'the newly preloaded gate must still be beyond the right edge when created',
+  );
+});
+
+const REMOTE_TYPES = ['slowcar', 'cones', 'roadwork', 'gantry', 'overpass'];
+
+test('second-screen player can add every obstacle type with a reachable generated gap', () => {
+  for (const seed of [3, 17, 71, 211]) {
+    for (const type of REMOTE_TYPES) {
+      const state = createRound({ rng: mulberry32(seed * 613 + 5) });
+      const beforeCount = state.gates.length;
+      const previousLastArrival = state.gates[state.gates.length - 1].arrival;
+      const result = addObstacleToQueue(state, type, mulberry32(seed * 811 + 23));
+      assert.equal(result.ok, true, `${type} should be addable for seed ${seed}`);
+      assert.equal(result.gate.type, type);
+      assert.equal(result.gate.style, OBSTACLE_STYLE_BY_TYPE[type]);
+      assert.equal(state.gates.length, beforeCount + 1);
+      assert.equal(state.gates[state.gates.length - 1], result.gate);
+      assert.ok(result.gate.arrival > previousLastArrival);
+      const center = (result.gate.gapTop + result.gate.gapBottom) / 2;
+      if (type === 'slowcar' || type === 'cones') {
+        assert.ok(center <= 0.44 + 1e-9);
+        assert.ok(1 - result.gate.gapBottom >= 0.25);
+      } else if (type === 'roadwork') {
+        assert.ok(center > 0.44 && center < 0.56);
+      } else {
+        assert.ok(center >= 0.56 - 1e-9);
+        assert.ok(result.gate.gapTop >= 0.25);
+      }
+      assert.ok(
+        isChainSolvable({
+          startY: state.y,
+          gates: state.gates,
+          difficulty: state.difficulty,
+        }),
+        `${type} must leave a reachable chain for seed ${seed}`,
+      );
+    }
+  }
+});
+
+test('second-screen additions stay reachable late in an active run', () => {
+  for (let index = 0; index < REMOTE_TYPES.length; index += 1) {
+    const { state } = runBot(9100 + index, 6);
+    assert.equal(state.phase, 'playing');
+    const type = REMOTE_TYPES[index];
+    const added = addObstacleToQueue(state, type, mulberry32(4700 + index));
+    assert.equal(added.ok, true);
+    assert.equal(state.gates[state.gates.length - 1].type, type);
+    assert.ok(
+      isChainSolvable({
+        startY: state.y,
+        gates: state.gates,
+        difficulty: state.difficulty,
+      }),
+    );
+  }
+});
+
+test('second-screen additions stop at the queue cap and reject invalid or inactive calls', () => {
+  const state = createRound({ rng: mulberry32(818181) });
+  assert.equal(addObstacleToQueue(state, 'portal').reason, 'invalid-type');
+  for (let index = 0; index < REMOTE_QUEUE_LIMIT - PRELOAD_AHEAD; index += 1) {
+    assert.equal(addObstacleToQueue(state, REMOTE_TYPES[index % REMOTE_TYPES.length]).ok, true);
+  }
+  assert.equal(state.gates.length, REMOTE_QUEUE_LIMIT);
+  const full = addObstacleToQueue(state, 'cones');
+  assert.equal(full.ok, false);
+  assert.equal(full.reason, 'queue-full');
+  assert.equal(state.gates.length, REMOTE_QUEUE_LIMIT);
+  assert.equal(addObstacleToQueue({ ...state, phase: 'ended' }, 'cones').reason, 'inactive');
+  assert.equal(addObstacleToQueue(null, 'cones').reason, 'inactive');
+});
+
+test('second-screen additions consume upcoming random top-up slots until four gates remain', () => {
+  const rng = mulberry32(606060);
+  const state = createRound({ rng });
+  assert.equal(addObstacleToQueue(state, 'cones', rng).ok, true);
+  assert.equal(addObstacleToQueue(state, 'gantry', rng).ok, true);
+  assert.equal(state.gates.length, PRELOAD_AHEAD + 2);
+  const nextIdsAtClears = [];
+  const lengthsAtClears = [];
+  let guard = 0;
+  while (lengthsAtClears.length < 4 && guard < 200000) {
+    guard += 1;
+    const gate = nextGate(state);
+    assert.ok(gate);
+    steerAt(gate, state);
+    const previousCleared = state.obstaclesCleared;
+    stepRound(state, 1 / 120, rng);
+    if (state.obstaclesCleared > previousCleared) {
+      for (let i = previousCleared; i < state.obstaclesCleared; i += 1) {
+        lengthsAtClears.push(state.gates.length);
+        nextIdsAtClears.push(state.nextId);
+      }
+    }
+  }
+  assert.equal(state.phase, 'playing');
+  assert.deepEqual(lengthsAtClears, [5, 4, 4, 4]);
+  assert.equal(nextIdsAtClears[0], nextIdsAtClears[1], 'no random top-up while extras remain');
+  assert.equal(nextIdsAtClears[2], nextIdsAtClears[1] + 1, 'random top-up resumes below four');
+  assert.equal(nextIdsAtClears[3], nextIdsAtClears[2] + 1);
+});
+
+test('remote additions survive snapshot round-trip in the future queue', () => {
+  const rng = mulberry32(919191);
+  const state = createRound({ rng });
+  assert.equal(addObstacleToQueue(state, 'gantry', rng).ok, true);
+  assert.equal(addObstacleToQueue(state, 'cones', rng).ok, true);
+  const restored = restoreRound(serializeRound(state));
+  assert.ok(restored);
+  assert.equal(restored.gates.length, PRELOAD_AHEAD + 2);
+  assert.deepEqual(
+    restored.gates.map((gate) => [gate.id, gate.type, gate.style]),
+    state.gates.map((gate) => [gate.id, gate.type, gate.style]),
+  );
+  assert.ok(
+    isChainSolvable({
+      startY: restored.y,
+      gates: restored.gates,
+      difficulty: restored.difficulty,
+    }),
   );
 });
 
@@ -624,6 +750,13 @@ test('invalid and old-format saved snapshots are rejected without throwing', () 
   assert.equal(restoreRound({ ...fresh, version: 3 }), null);
   assert.equal(restoreRound({ ...fresh, score: 'oops' }), null);
   assert.equal(restoreRound({ ...fresh, gates: [] }), null);
+  const tooManyGates = Array.from({ length: REMOTE_QUEUE_LIMIT + 1 }, (_, index) => ({
+    ...fresh.gates[0],
+    id: index + 1,
+    arrival: 10 + index,
+    colorIndex: index % GATE_COLORS,
+  }));
+  assert.equal(restoreRound({ ...fresh, gates: tooManyGates, nextId: tooManyGates.length + 1 }), null);
   assert.equal(restoreRound({ ...fresh, passed: null }), null);
   assert.equal(
     restoreRound({

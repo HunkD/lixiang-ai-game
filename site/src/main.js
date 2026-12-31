@@ -3,6 +3,7 @@ import {
   CAR_CONVOY,
   PLAYER_RADIUS,
   PLAYER_X,
+  addObstacleToQueue,
   createRound,
   restoreRound,
   serializeRound,
@@ -11,7 +12,11 @@ import {
 } from './wave-core.js';
 import { Renderer } from './renderer.js';
 import { Sfx } from './audio.js';
-import { publishDisplayState } from './display-sync.js';
+import {
+  publishDisplayState,
+  publishObstacleResult,
+  subscribeObstacleRequests,
+} from './display-sync.js';
 import {
   clearActive,
   hasSettings,
@@ -25,6 +30,13 @@ import {
 
 const MAX_RESUME_AGE = 12 * 60 * 60 * 1000;
 const HOLD_KEYS = ['Space', 'ArrowUp', 'KeyW'];
+const OBSTACLE_NAMES = {
+  slowcar: '慢车占道',
+  cones: '施工路锥',
+  roadwork: '施工围挡',
+  gantry: '限高架',
+  overpass: '高架桥底',
+};
 const byId = (id) => document.getElementById(id);
 
 const els = {
@@ -247,6 +259,35 @@ function publishDisplay(statusOverride = null) {
     stage: round.stage,
     stageProgress: round.stageProgress,
   });
+}
+
+let lastRemoteRequestId = null;
+
+function handleRemoteObstacle(request) {
+  if (!request || request.id === lastRemoteRequestId) return;
+  lastRemoteRequestId = request.id;
+  let result;
+  try {
+    const active =
+      app.round &&
+      app.round.phase === 'playing' &&
+      ['countdown', 'resuming', 'playing', 'paused'].includes(app.ui);
+    result = active
+      ? addObstacleToQueue(app.round, request.obstacleType)
+      : { ok: false, reason: 'inactive' };
+  } catch {
+    result = { ok: false, reason: 'unavailable' };
+  }
+  publishObstacleResult({
+    id: request.id,
+    obstacleType: request.obstacleType,
+    ok: result.ok,
+    reason: result.reason ?? null,
+  });
+  if (result.ok) {
+    toast(`对手投放：${OBSTACLE_NAMES[request.obstacleType] || '障碍'}`, 1800);
+    saveActiveNow();
+  }
 }
 
 function effectiveHold() {
@@ -1053,6 +1094,7 @@ function init() {
   }, 33);
   setupThemeSync();
   bindEvents();
+  subscribeObstacleRequests(handleRemoteObstacle);
   syncUi();
   app.lastFrame = performance.now();
   app.perf.ignoreUntil = performance.now() + 1500;

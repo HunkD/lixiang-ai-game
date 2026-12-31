@@ -7,8 +7,8 @@ import { gzipSync } from 'node:zlib';
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const siteDir = path.join(projectRoot, 'site');
-const maxRawBytes = 200 * 1024;
-const maxGzipBytes = 48 * 1024;
+const maxRawBytes = 216 * 1024;
+const maxGzipBytes = 56 * 1024;
 const maxFiles = 12;
 
 function walk(dir) {

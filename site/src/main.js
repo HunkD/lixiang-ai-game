@@ -11,6 +11,7 @@ import {
 } from './wave-core.js';
 import { Renderer } from './renderer.js';
 import { Sfx } from './audio.js';
+import { publishDisplayState } from './display-sync.js';
 import {
   clearActive,
   hasSettings,
@@ -228,6 +229,26 @@ function saveActiveNow() {
   }
 }
 
+function publishDisplay(statusOverride = null) {
+  const round = app.round;
+  if (!round) return false;
+  let status = statusOverride;
+  if (!status) {
+    if (app.ui === 'playing') status = 'playing';
+    else if (app.ui === 'paused') status = 'paused';
+    else if (app.ui === 'ended') status = 'ended';
+    else if (app.ui === 'countdown' || app.ui === 'resuming') status = 'countdown';
+    else status = 'idle';
+  }
+  return publishDisplayState({
+    status,
+    obstaclesCleared: round.obstaclesCleared,
+    score: round.score,
+    stage: round.stage,
+    stageProgress: round.stageProgress,
+  });
+}
+
 function effectiveHold() {
   return app.holdPointers.size > 0 || app.keys.size > 0 || app.gamepadHold;
 }
@@ -298,6 +319,7 @@ function beginCountdown(kind = 'start') {
   syncHold();
   sfx.resume();
   focusCanvas();
+  publishDisplay('countdown');
 }
 
 function replayCountPop() {
@@ -331,6 +353,7 @@ function updateCountdown(dt) {
     updateHud(true);
     focusCanvas();
     if (isPortrait()) handleOrientationChange();
+    publishDisplay('playing');
   }
 }
 
@@ -353,6 +376,7 @@ function pauseFor(reason) {
   saveActiveNow();
   sfx.suspend();
   syncUi();
+  publishDisplay('paused');
   if (reason === 'manual') {
     window.requestAnimationFrame(() => {
       if (app.ui === 'paused' && app.pauseReason === 'manual') {
@@ -461,12 +485,14 @@ function finishRound() {
   els.resultBest.textContent = `${app.best.score} 关`;
   els.resultRecord.hidden = !(newRecord && round.score > 0);
   syncUi();
+  publishDisplay('ended');
   window.requestAnimationFrame(() => {
     if (app.ui === 'ended') els.againBtn.focus({ preventScroll: true });
   });
 }
 
 function goHome() {
+  publishDisplay('idle');
   clearActive();
   releaseHoldInputs();
   app.round = null;
@@ -505,6 +531,7 @@ function resumeSavedRound() {
   preparePauseOverlay();
   updateHud(true);
   syncUi();
+  publishDisplay('paused');
   window.requestAnimationFrame(() => {
     if (app.ui === 'paused') els.resumeBtn.focus({ preventScroll: true });
   });
@@ -761,8 +788,10 @@ function updateTrail() {
 
 function handleRoundEvents(events) {
   let crashed = false;
+  let cleared = false;
   for (const event of events) {
     if (event.type === 'gateClear') {
+      cleared = true;
       sfx.gate();
       renderer.emitGateClear(event.y);
       if (event.pointGained) {
@@ -775,6 +804,7 @@ function handleRoundEvents(events) {
       crashed = true;
     }
   }
+  if (cleared) publishDisplay('playing');
   return crashed;
 }
 

@@ -6,6 +6,7 @@
 - **标题**：波浪试炼 / WAVE TRIAL · STAR RING EDITION
 - **主角**：理想同学 · 3D 毛绒形象（白色毛绒球、棕色牛仔帽、黑色亮面椭圆眼、两只小圆手）
 - **形式**：纯 HTML + CSS + JavaScript，Canvas 2D 绘制，无框架、无构建步骤、无外部 CDN、无图片/字体/音频下载；主角与场景均由代码原创绘制。
+- **双屏展示**：可选地让一块屏操作游戏、另一块屏打开 `display.html`，实时显示本局累计越过的障碍数；只读、纯前端同步，不是投屏镜像。
 - **状态**：本地可玩，已部署到 GitHub Pages：<https://hunkd.github.io/lixiang-ai-game/>；未登记、未提交。正式投稿前请确认社区发帖安排。
 - **玩法参考**：[PLIX.GG · Hyper Wave Trial](https://plix.gg/zh-cn/games/hyper-wave-trial) 的“按住上升、松开下降、穿过障碍”波浪玩法。本项目为独立实现，界面、画面、音效和关卡生成代码均为原创，没有使用参考游戏的素材或代码。
 
@@ -14,6 +15,7 @@
 - 部署内容只有 HTML、CSS、JavaScript 和一个小型 SVG 图标；没有服务端程序、数据库、API、WebSocket、登录、云函数或第三方接口。
 - 随机关卡生成、预载队列、物理与碰撞、计分、音效合成、进度保存、设置和全屏逻辑全部在浏览器里运行。
 - [serve.sh](serve.sh) 里的 Python 只是**本地静态文件服务器**，只负责把文件发给浏览器，不执行任何游戏逻辑，不是后端。正式托管只需要 CDN / 静态文件托管。
+- 可选的双屏联动只用同源 `localStorage` 和 `BroadcastChannel` 在浏览器之间传递一份小型只读摘要，不建立后端连接，也不向任何外部地址发送数据。
 - Node.js 只在开发时用于跑测试，不会进入浏览器运行时。
 
 ## 理想同学主角与星环主题
@@ -94,12 +96,33 @@ HUD 里的三个菱形只表示当前这一分的 3 个障碍进度，**不代�
 
 适配依据为理想汽车提供的车机浏览器 H5 小游戏适配 skill 1.0.15，源文件位于 `inputs/2026-12-ai-duo-screen/理想汽车车机浏览器H5小程序游戏适配skill/`。该 skill 只用于实现与核对，不进入 `site/`，也不影响运行时。
 
+## 双屏展示（中控屏操作 + 第二屏实时计数）
+
+除了一块屏独立游玩，也可以让**中控屏负责操作，第二块屏只负责显示本局累计越过的障碍数**。两块屏各自打开同一个站点的不同页面，不是投屏、镜像或双人联机：
+
+| 屏幕 | 打开地址 |
+|---|---|
+| 中控屏（交互游戏） | <https://hunkd.github.io/lixiang-ai-game/> |
+| 第二屏（只读展示） | <https://hunkd.github.io/lixiang-ai-game/display.html> |
+
+本地预览时分别是 `http://127.0.0.1:8787/` 和 `http://127.0.0.1:8787/display.html`。两块屏都要有自己的浏览器入口；如果副驾屏没有浏览器，无法由网页单方面投送过去。
+
+展示页用大号数字显示「本局累计越过」的障碍数，并附带本局得分/关数、同步状态、最后同步时间和全屏按钮。它不接受游戏触控输入，也不显示车辆敏感数据。
+
+- **统计口径**：越过 1 个障碍就加 1（得分是每 3 个障碍才 +1，两者不同）；暂停时数字冻结；本局结束或回到首页后保留最终数字；中控屏开始下一局时归零。
+- **同步方式**：中控屏把 `status`、`obstaclesCleared`、`score`、`stage`、`stageProgress`、`updatedAt` 写进 `localStorage`，同时发到 `BroadcastChannel`；展示页监听存储事件和频道，并以约 700ms 轮询 `localStorage` 兜底。实测这份摘要约 105 字节，没有账号、手机号、VIN 或车辆数据。
+- **必要前提**：两块屏上的浏览器必须能共享同源存储（或至少共用 BroadcastChannel）；通常要求它们在**同一个车机浏览器资料/同一存储分区**下打开。若车机把副驾屏隔离成独立 WebView 或独立存储，展示页会停在「等待中控屏」，不会假装已同步。网页无法绕过车机的存储隔离，这一点必须实车验证。
+- **不要两块屏都开根地址**：那会得到两个互不关联的独立游戏实例，还可能互相覆盖本机「继续试玩」存档；联动场景请让第二块屏打开 `/display.html`。
+
+已在当前 Chrome 的同一浏览器资料双窗口中验证：实时从 0 增至 4 个障碍、暂停冻结、继续恢复、结算保留、回到首页保留、下一局归零；禁用 BroadcastChannel 后仅靠 `localStorage` 仍能同步；两个隔离的浏览器资料则保持等待状态。真实车机上两块屏是否共享同一车机浏览器存储，仍需驻车实测；互动请优先使用中控屏，注意行车安全。
+
 ## 体积与加载预算
 
-- `site/` 是唯一需要上传的目录：当前 **9 个文件**，原始总计 **173,243 字节（约 169.2 KiB）**，逐文件 `gzip -9` 总计 **43,674 字节（约 42.7 KiB）**；打包后的 [wave-trial-site.zip](dist/wave-trial-site.zip) 约 44 KiB。
+- `site/` 是唯一需要上传的目录：当前 **11 个文件**，原始总计 **190,827 字节（约 186.4 KiB）**，逐文件 `gzip -9` 总计 **48,939 字节（约 47.8 KiB）**；打包后的 [wave-trial-site.zip](dist/wave-trial-site.zip) 约 50 KiB（实测 50,766 字节）。
+- gzip 预算上限为 48 KiB（49,152 字节），当前只余 **213 字节**；后续若增加运行时样式或文本，需要先压缩其他文件，否则 [frontend-budget.test.mjs](tests/frontend-budget.test.mjs) 会失败。
 - `docs/`、`tests/`、`README.md` 和压缩包都不在运行时加载；`site/` 里没有图片、音频、字体、第三方库或 CDN 依赖，理想同学、星环、障碍和光效是 Canvas 程序化绘制，短音效是运行时合成。
 - [frontend-budget.test.mjs](tests/frontend-budget.test.mjs) 会自动卡住体积与运行时边界：原始总量 ≤ 200 KiB、gzip 总量 ≤ 48 KiB、文件数 ≤ 12；同时禁止站点代码出现外部 URL（SVG 命名空间除外）以及 `fetch` / XHR / WebSocket / EventSource 等网络接口。
-- 本机 headless Chrome 基线测量（localhost、未开启 gzip 的普通静态服务器）中，加载事件在 **约 0.2–0.5 秒量级**、静态资源传输约 157 KiB（未压缩）。真实加载时间取决于托管 CDN 与车机网络，约 42.7 KiB 的压缩传输给车机弱网留出了余量。
+- 本机 headless Chrome 基线测量（localhost、未开启 gzip 的普通静态服务器）中，加载事件约 **0.23 秒**、静态资源传输约 161 KiB（未压缩）。首屏不加载 `display.html`，实际游戏资源逐文件 gzip 约 **43.7 KiB**；真实加载时间取决于托管 CDN 与车机网络。
 - 如果后续新增功能导致预算超标，应先做代码/资源压缩或拆分懒加载，而不是直接提高预算；当前没有为了省几十 KB 而引入构建工具或额外依赖。
 
 ## 帧率优化与自动降级
@@ -123,6 +146,12 @@ HUD 里的三个菱形只表示当前这一分的 3 个障碍进度，**不代�
 设置页（浅色）：
 
 ![设置](docs/screenshots/settings-light.png)
+
+双屏联动的第二屏只读展示页（1920×1080）：交互屏仍显示上面的游戏画面；两块屏分别打开，不是镜像。
+
+| 第二屏（深色） | 第二屏（浅色） |
+|---|---|
+| ![第二屏深色](docs/screenshots/display-dark.png) | ![第二屏浅色](docs/screenshots/display-light.png) |
 
 ## 随机预载如何保证可通关
 
@@ -166,7 +195,7 @@ python3 -m http.server 8787 --bind 0.0.0.0 --directory site
 
 ```bash
 cd competitions/2027-wave-trial
-node --test tests/wave-core.test.mjs tests/frontend-budget.test.mjs
+node --test tests/wave-core.test.mjs tests/display-sync.test.mjs tests/frontend-budget.test.mjs
 ```
 
 已覆盖：
@@ -183,9 +212,10 @@ node --test tests/wave-core.test.mjs tests/frontend-budget.test.mjs
 - 慢车在三辆与两辆之间伸缩，车身带只向下收回、不进入计划安全缺口；其他伸缩障碍只向安全区间外侧运动，碰撞判定使用与画面一致的伸缩边界；
 - 越过的障碍保留在场景中，直到完全出屏才移除，期间不参与碰撞；
 - 进行中快照（含未来障碍队列和正在出屏的已越过障碍）可序列化恢复；旧格式和非法存档不会导致页面崩溃；
+- 第二屏展示摘要只保留 6 个只读字段，额外字段会被剥离；非法状态、负数和非数字障碍数会被拒绝；缺失的得分、关卡和进度会归一化；
 - 站点总量与文件数在预算内；运行时没有外部 URL、网络请求或后端接口。
 
-当前测试共 **22 项**：`wave-core.test.mjs` 19 项、`frontend-budget.test.mjs` 3 项，全部通过。
+当前测试共 **24 项**：`wave-core.test.mjs` 19 项、`display-sync.test.mjs` 2 项、`frontend-budget.test.mjs` 3 项，全部通过。
 
 浏览器端另做过真实 Chrome 验收（Playwright 驱动，使用真实按键与 CDP 触摸事件）：
 
@@ -203,6 +233,9 @@ node --test tests/wave-core.test.mjs tests/frontend-budget.test.mjs
 - 隐藏页面自动暂停，返回后自动倒计时继续；
 - 竖屏/平板/手机横屏/32:9 超宽屏等 11 个视口无横向溢出，首页和 HUD 完整可点；
 - 竖屏显示横屏提示，转回横屏后自动恢复。
+- 同一浏览器资料下双窗口实测：中控屏开始倒计时后，第二屏从「等待中控屏」切到「准备开始」和「实时同步中」；越过障碍后计数从 0 → 4，与本局得分/关数同步；暂停冻结、继续恢复；结算与回到首页保留最终数字；下一局开始时归零；
+- 禁用 `BroadcastChannel` 后，仅 `localStorage` 路径仍能把越过数同步到第二屏；两个隔离的浏览器资料不会同步，第二屏保持等待（对应车机存储隔离的真实边界）；
+- 第二屏展示页在 1920×1080、1280×720、844×390、390×844、360×800 下无横向/纵向溢出，超大计数（1,234）仍在圆环内自适应缩放；等待、倒计时、同步、暂停和结算状态都无控制台错误。
 
 ## 目录
 
@@ -216,16 +249,19 @@ competitions/2027-wave-trial/
 ├── dist/
 │   └── wave-trial-site.zip    ← 已打包好的整站，可用于其他静态托管
 ├── tests/
+│   ├── display-sync.test.mjs
 │   ├── frontend-budget.test.mjs
 │   └── wave-core.test.mjs
 └── site/                      ← 可直接上传到静态托管的全部内容
     ├── index.html
+    ├── display.html           ← 第二屏只读展示页
     ├── styles.css
     ├── favicon.svg
     └── src/
         ├── config.js
         ├── wave-core.js
         ├── storage.js
+        ├── display-sync.js
         ├── audio.js
         ├── renderer.js
         └── main.js
@@ -284,6 +320,7 @@ GitHub Pages 的分支构建本身也会使用 GitHub-hosted runner。本次首�
 ## 已知边界
 
 - 本版本把慢车改为 2–3 辆上下并排的车身带，存档版本随之升级；旧版本进行中的对局会失效一次，重新开始即可（本机最佳成绩保留）。
+- 第二屏展示只统计**本局**越过数，新一局会归零；它依赖两块屏共享同源浏览器存储或 BroadcastChannel。若车机按屏隔离浏览器资料，展示页只能停在等待状态；真实车机的共享方式和副驾屏浏览器入口需实车确认。
 - 尚未在真实理想车机、理想同学或车机浏览器环境中运行验证；车机端的窗口形态、系统手势、实际蓝牙手柄兼容性和后排观看距离仍需车主实车确认。
 - 随机生成保证的是“从当前状态存在一条可行路线”，不保证每个玩家都能一次通过。
 - 这是一个 H5 网页，没有使用“理想同学”语音输入或任何车辆数据接口。

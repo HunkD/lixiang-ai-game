@@ -1,4 +1,4 @@
-import { OBSTACLES_PER_POINT, PRELOAD_AHEAD } from './config.js';
+import { OBSTACLES_PER_POINT, PRELOAD_AHEAD, REMOTE_QUEUE_LIMIT } from './config.js';
 
 export const STATE_VERSION = 4;
 export const PLAYER_X = 0.28;
@@ -161,11 +161,25 @@ function expandReach(low, high, delta, verticalSpeed) {
   ];
 }
 
+// A remote player may choose an exact obstacle type. Restrict the gap centre
+// to the same bands that chooseObstacleType uses, so a car world obstacle can
+// never be drawn as a different style at an incompatible corridor position.
+function centerBoundsForType(type, gapHalf) {
+  if (type === 'slowcar' || type === 'cones') {
+    return [0, Math.min(0.44, 0.75 - gapHalf)];
+  }
+  if (type === 'roadwork') return [0.44 + 1e-6, 0.56 - 1e-6];
+  if (type === 'gantry' || type === 'overpass') {
+    return [Math.max(0.56, 0.25 + gapHalf), 1];
+  }
+  return null;
+}
+
 /**
  * Add one gate to a reachable interval. The returned low/high interval is the
  * set of positions still reachable immediately after crossing this gate.
  */
-function buildGate({ arrival, reachLow, reachHigh, difficulty, rng }) {
+function buildGate({ arrival, reachLow, reachHigh, difficulty, rng, forcedType = null }) {
   const gapHalf = clamp(
     difficulty.gapHalf + (rng() - 0.5) * 0.024,
     0.135,
@@ -174,15 +188,23 @@ function buildGate({ arrival, reachLow, reachHigh, difficulty, rng }) {
   const half = safeCenterHalfWidth(gapHalf, difficulty);
   if (half <= 0.02) return null;
 
-  const centerLow = Math.max(difficulty.minCenter, reachLow - half);
-  const centerHigh = Math.min(difficulty.maxCenter, reachHigh + half);
+  let centerLow = Math.max(difficulty.minCenter, reachLow - half);
+  let centerHigh = Math.min(difficulty.maxCenter, reachHigh + half);
+  if (forcedType) {
+    const bounds = centerBoundsForType(forcedType, gapHalf);
+    if (!bounds) return null;
+    centerLow = Math.max(centerLow, bounds[0]);
+    centerHigh = Math.min(centerHigh, bounds[1]);
+  }
   if (centerLow > centerHigh + EPSILON) return null;
 
   let center = randomBetween(rng, centerLow, centerHigh);
   let nextLow = Math.max(reachLow, center - half);
   let nextHigh = Math.min(reachHigh, center + half);
   if (nextLow > nextHigh + EPSILON) {
-    center = clamp((reachLow + reachHigh) / 2, difficulty.minCenter, difficulty.maxCenter);
+    center = forcedType
+      ? clamp((reachLow + reachHigh) / 2, centerLow, centerHigh)
+      : clamp((reachLow + reachHigh) / 2, difficulty.minCenter, difficulty.maxCenter);
     nextLow = Math.max(reachLow, center - half);
     nextHigh = Math.min(reachHigh, center + half);
     if (nextLow > nextHigh + EPSILON) return null;
@@ -389,15 +411,7 @@ export function setHold(state, hold) {
   state.hold = Boolean(hold);
 }
 
-/**
- * One newly passed obstacle triggers one newly preloaded obstacle. The new
- * gate is attached to the end of the future queue, after every obstacle that
- * is already visible on the right. Starting from the actual player position,
- * the generator walks the still-upcoming queue and then picks a reachable gap
- * for the new gate.
- */
-function appendNextObstacle(state, currentY, rng) {
-  if (state.gates.length === 0) return;
+function projectQueueReach(state, currentY) {
   const difficulty = state.difficulty;
   const verticalSpeed = 1 / difficulty.verticalTime;
   let previousTime = state.elapsed;
@@ -418,46 +432,106 @@ function appendNextObstacle(state, currentY, rng) {
     }
     previousTime = gate.arrival;
   }
+  return { low, high, previousTime };
+}
 
+/**
+ * Append one gate to the future queue. The gate is attached after every
+ * obstacle that is already visible on the right. Starting from the player's
+ * current position, the generator walks the still-upcoming queue first, so
+ * the normal random gate always preserves a reachable route. An optional
+ * forcedType lets the second-screen player choose the obstacle while still
+ * receiving a generated, certified-reachable gap; if that type cannot be
+ * reached at the usual spacing, later arrival attempts give the player time
+ * to move into its band.
+ */
+function appendNextObstacle(state, currentY, rng, forcedType = null) {
+  if (state.gates.length === 0) return { ok: false, reason: 'inactive' };
+  const difficulty = state.difficulty;
+  const verticalSpeed = 1 / difficulty.verticalTime;
+  const reach = projectQueueReach(state, currentY);
   const lastGate = state.gates[state.gates.length - 1];
-  const arrival = lastGate.arrival + difficulty.spacing * randomBetween(rng, 0.9, 1.14);
-  [low, high] = expandReach(low, high, Math.max(0, arrival - previousTime), verticalSpeed);
-  const built = buildGate({
-    arrival,
-    reachLow: low,
-    reachHigh: high,
-    difficulty,
-    rng,
-  });
+  const baseArrival =
+    lastGate.arrival + difficulty.spacing * randomBetween(rng, 0.9, 1.14);
+  const attempts = forcedType ? 6 : 1;
+  let arrival = baseArrival;
+  let low = reach.low;
+  let high = reach.high;
 
-  if (built) {
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    if (attempt > 0) arrival += difficulty.spacing * 0.85;
+    [low, high] = expandReach(
+      reach.low,
+      reach.high,
+      Math.max(0, arrival - reach.previousTime),
+      verticalSpeed,
+    );
+    const built = buildGate({
+      arrival,
+      reachLow: low,
+      reachHigh: high,
+      difficulty,
+      rng,
+      forcedType,
+    });
+    if (!built) continue;
     const gate = built.gate;
     gate.colorIndex = state.colorCursor;
     gate.crossTime = difficulty.crossTime;
-    const typeInfo = chooseObstacleType(gate, rng, state.lastType);
-    gate.type = typeInfo.type;
-    gate.style = typeInfo.style;
+    if (forcedType) {
+      gate.type = forcedType;
+      gate.style = OBSTACLE_STYLE_BY_TYPE[forcedType];
+    } else {
+      const typeInfo = chooseObstacleType(gate, rng, state.lastType);
+      gate.type = typeInfo.type;
+      gate.style = typeInfo.style;
+    }
     gate.id = state.nextId++;
     state.lastType = gate.type;
     state.gates.push(gate);
-  } else {
-    const gapHalf = difficulty.gapHalf;
-    const center = clamp((low + high) / 2, difficulty.minCenter, difficulty.maxCenter);
-    state.gates.push({
-      arrival,
-      gapTop: center - gapHalf,
-      gapBottom: center + gapHalf,
-      gapHalf,
-      colorIndex: state.colorCursor,
-      seed: rng(),
-      crossTime: difficulty.crossTime,
-      type: 'roadwork',
-      style: 'gate',
-      id: state.nextId++,
-    });
-    state.lastType = 'roadwork';
+    state.colorCursor = (state.colorCursor + 1) % GATE_COLORS;
+    return { ok: true, gate };
   }
+
+  if (forcedType) return { ok: false, reason: 'unavailable' };
+  const gapHalf = difficulty.gapHalf;
+  const center = clamp((low + high) / 2, difficulty.minCenter, difficulty.maxCenter);
+  const fallbackGate = {
+    arrival,
+    gapTop: center - gapHalf,
+    gapBottom: center + gapHalf,
+    gapHalf,
+    colorIndex: state.colorCursor,
+    seed: rng(),
+    crossTime: difficulty.crossTime,
+    type: 'roadwork',
+    style: 'gate',
+    id: state.nextId++,
+  };
+  state.gates.push(fallbackGate);
+  state.lastType = 'roadwork';
   state.colorCursor = (state.colorCursor + 1) % GATE_COLORS;
+  return { ok: true, gate: fallbackGate };
+}
+
+/**
+ * Second-screen action: append a player-chosen obstacle type to the future
+ * queue. The gap is still generated, certified and id-populated by the game.
+ */
+export function addObstacleToQueue(state, type, rng = Math.random) {
+  if (
+    !state ||
+    state.phase !== 'playing' ||
+    !Array.isArray(state.gates) ||
+    state.gates.length === 0
+  ) {
+    return { ok: false, reason: 'inactive' };
+  }
+  if (!OBSTACLE_TYPES.includes(type)) return { ok: false, reason: 'invalid-type' };
+  if (state.gates.length >= REMOTE_QUEUE_LIMIT) {
+    return { ok: false, reason: 'queue-full' };
+  }
+  return appendNextObstacle(state, state.y, rng, type);
 }
 
 function gatewaySafeHalf(gate, difficulty, clearance) {
@@ -488,9 +562,10 @@ function crash(state, events, reason, y, gateId = null) {
 }
 
 /**
- * Advance one small chunk of game time with fixed 120 Hz substeps. A new gate
- * is preloaded as soon as each gate is fully cleared, while the future queue
- * on the right is never interrupted or reset.
+ * Advance one small chunk of game time with fixed 120 Hz substeps. Normal
+ * play tops the future queue back up to four gates after each clearing. A
+ * second-screen player may append gates above that baseline; those extra
+ * gates occupy future top-up slots until the normal four-gate horizon returns.
  */
 export function stepRound(state, dt, rng = Math.random) {
   const events = [];
@@ -578,7 +653,9 @@ export function stepRound(state, dt, rng = Math.random) {
           x: PLAYER_X,
           colorIndex: gate.colorIndex,
         });
-        appendNextObstacle(state, state.y, rng);
+        if (state.gates.length < PRELOAD_AHEAD) {
+          appendNextObstacle(state, state.y, rng);
+        }
       }
     }
     // Passed obstacles keep travelling left and are only dropped once they are
@@ -620,6 +697,7 @@ export function restoreRound(raw) {
     if (raw.score !== Math.floor(raw.obstaclesCleared / OBSTACLES_PER_POINT)) return null;
     if (raw.stageProgress !== raw.obstaclesCleared % OBSTACLES_PER_POINT) return null;
     if (!Array.isArray(raw.gates) || raw.gates.length < 1) return null;
+    if (raw.gates.length > REMOTE_QUEUE_LIMIT) return null;
     if (!Array.isArray(raw.passed)) return null;
     if (raw.lastType !== null && !OBSTACLE_TYPES.includes(raw.lastType)) return null;
     if (!Number.isInteger(raw.nextId) || raw.nextId < 1) return null;

@@ -18,3 +18,6 @@ export const DEFAULT_SETTINGS = Object.freeze({
 // preloaded at the end of the queue.
 export const OBSTACLES_PER_POINT = 3;
 export const PRELOAD_AHEAD = 4;
+// The second-screen player may append obstacles ahead of the normal random
+// stream, but the future queue cannot grow without bound.
+export const REMOTE_QUEUE_LIMIT = PRELOAD_AHEAD + 4;

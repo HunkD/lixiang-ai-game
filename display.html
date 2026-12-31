@@ -6,7 +6,7 @@
     <meta name="color-scheme" content="dark light" />
     <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#030616" />
     <meta name="theme-color" media="(prefers-color-scheme: light)" content="#edf6ff" />
-    <title>第二屏 · 累计越过 · 波浪试炼</title>
+    <title>第二屏 · 障碍投放 · 波浪试炼</title>
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
     <style>
       :root {
@@ -19,6 +19,7 @@
         --line: rgba(119, 214, 255, 0.22);
         --panel: rgba(7, 15, 38, 0.72);
         --dial: rgba(5, 13, 34, 0.94);
+        --control: rgba(255, 255, 255, 0.055);
         --glow: rgba(119, 214, 255, 0.22);
       }
       @media (prefers-color-scheme: light) {
@@ -31,6 +32,7 @@
           --line: rgba(10, 60, 140, 0.16);
           --panel: rgba(255, 255, 255, 0.7);
           --dial: rgba(255, 255, 255, 0.86);
+          --control: rgba(255, 255, 255, 0.64);
           --glow: rgba(71, 145, 255, 0.14);
         }
       }
@@ -116,13 +118,93 @@
       #fs .x, #fs[aria-pressed="true"] .e { display: none; }
       #fs[aria-pressed="true"] .x { display: block; }
       #fs[hidden] { display: none; }
+      .playfield {
+        min-height: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: clamp(18px, 4vw, 64px);
+      }
       .stage {
+        flex: 0 0 auto;
         min-height: 0;
         display: flex;
         flex-direction: column;
         align-items: center;
         justify-content: center;
         gap: clamp(8px, 1.2vmin, 16px);
+      }
+      .arsenal {
+        flex: 0 1 auto;
+        width: clamp(230px, 30vw, 430px);
+        display: flex;
+        flex-direction: column;
+        gap: clamp(8px, 1.1vmin, 14px);
+        padding: clamp(12px, 1.8vmin, 22px);
+        border: 1px solid var(--line);
+        border-radius: clamp(18px, 2.4vmin, 30px);
+        background: var(--panel);
+        box-shadow: 0 24px 64px rgba(0, 0, 0, 0.2);
+      }
+      .arsenal-kicker {
+        color: var(--gold);
+        font-size: clamp(10px, 1.15vmin, 14px);
+        font-weight: 700;
+        letter-spacing: 0.22em;
+      }
+      .arsenal h2 {
+        margin: 2px 0 0;
+        font-family: "Avenir Next Condensed", "DIN Alternate", "PingFang SC", sans-serif;
+        font-size: clamp(18px, 2.2vmin, 30px);
+        line-height: 1.1;
+      }
+      .obstacle-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: clamp(6px, 0.85vmin, 10px);
+      }
+      .obstacle-btn {
+        display: flex;
+        align-items: center;
+        gap: clamp(5px, 0.8vmin, 8px);
+        min-height: clamp(42px, 5.4vmin, 58px);
+        padding: clamp(5px, 0.7vmin, 8px) clamp(7px, 0.9vmin, 11px);
+        border: 1px solid var(--line);
+        border-radius: clamp(10px, 1.4vmin, 16px);
+        background: var(--control);
+        color: var(--fg);
+        font: inherit;
+        font-size: clamp(12px, 1.25vmin, 16px);
+        font-weight: 700;
+        text-align: left;
+        cursor: pointer;
+      }
+      .obstacle-btn:last-child:nth-child(odd) { grid-column: span 2; }
+      .obstacle-btn:active:not(:disabled) { transform: translateY(1px); }
+      .obstacle-btn:disabled { opacity: 0.42; cursor: default; }
+      .glyph {
+        flex: none;
+        display: grid;
+        place-items: center;
+        width: clamp(22px, 2.4vmin, 30px);
+        aspect-ratio: 1;
+        border-radius: 50%;
+        border: 1px solid var(--line);
+        background: var(--glow);
+        color: var(--gold);
+        font-size: clamp(11px, 1.2vmin, 15px);
+      }
+      .plus { margin-left: auto; color: var(--cyan); font-weight: 800; }
+      .feedback {
+        margin: 0;
+        color: var(--muted);
+        font-size: clamp(11px, 1.2vmin, 15px);
+        line-height: 1.4;
+        min-height: 1.4em;
+      }
+      .obstacle-btn:focus-visible, #fs:focus-visible {
+        outline: 2px solid var(--gold);
+        outline-offset: 2px;
       }
       .dial {
         position: relative;
@@ -227,6 +309,25 @@
         .hint { text-align: left; }
         #fsText { display: none; }
       }
+      @media (orientation: portrait) {
+        .playfield { flex-direction: column; }
+        .arsenal { width: min(100%, 430px); }
+      }
+      @media (max-height: 360px) {
+        .dial { width: min(52vh, 74vmin, 720px, 88vw); }
+        .stage { gap: 6px; }
+        .meta { font-size: 10px; line-height: 1.2; }
+        .arsenal { padding: 10px; gap: 6px; }
+        .obstacle-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+        .obstacle-btn {
+          justify-content: center;
+          min-height: 40px;
+          padding: 4px 6px;
+          text-align: center;
+        }
+        .obstacle-btn:last-child:nth-child(odd) { grid-column: auto; }
+        .glyph, .plus { display: none; }
+      }
       @media (prefers-reduced-motion: reduce) {
         .dial::before, .status i { animation: none; }
       }
@@ -236,7 +337,7 @@
     <main class="board" aria-labelledby="pageTitle">
       <header class="top">
         <div class="brand">
-          <h1 id="pageTitle">第二屏 · 累计越过</h1>
+          <h1 id="pageTitle">第二屏 · 障碍投放</h1>
         </div>
         <div class="tools">
           <span class="status" id="status" data-state="waiting" role="status" aria-live="polite">
@@ -253,16 +354,26 @@
           </button>
         </div>
       </header>
-      <section class="stage" aria-label="累计越过的障碍数量">
-        <div class="dial" id="dial">
-          <div class="counter">
-            <span>本局累计越过</span>
-            <strong class="count" id="count">—</strong>
-            <span class="unit">个障碍</span>
+      <div class="playfield">
+        <section class="stage" aria-label="累计越过的障碍数量">
+          <div class="dial" id="dial">
+            <div class="counter">
+              <span>本局累计越过</span>
+              <strong class="count" id="count">—</strong>
+              <span class="unit">个障碍</span>
+            </div>
           </div>
-        </div>
-        <p class="meta" id="meta">等待中控屏同步数据</p>
-      </section>
+          <p class="meta" id="meta">等待中控屏同步数据</p>
+        </section>
+        <aside class="arsenal" aria-labelledby="arsenalTitle">
+          <div class="arsenal-head">
+            <span class="arsenal-kicker">第二位玩家</span>
+            <h2 id="arsenalTitle">投放障碍</h2>
+          </div>
+          <div class="obstacle-grid" id="arsenal"></div>
+          <p class="feedback" id="feedback" role="status" aria-live="polite">等待中控屏开始游戏。</p>
+        </aside>
+      </div>
       <footer class="bottom">
         <span class="sync" id="sync">尚未收到中控屏数据</span>
         <p class="hint" id="hint">请在中控屏打开游戏；两块屏需使用同一车机浏览器。</p>
@@ -273,6 +384,8 @@
         normalizeDisplayState,
         readDisplayState,
         subscribeDisplayState,
+        sendObstacleRequest,
+        subscribeObstacleResults,
       } from "./src/display-sync.js";
 
       const $ = (id) => document.getElementById(id);
@@ -283,6 +396,21 @@
       const syncEl = $("sync");
       const hintEl = $("hint");
       const metaEl = $("meta");
+      const feedbackEl = $("feedback");
+      const arsenalEl = $("arsenal");
+      const OBSTACLES = {
+        slowcar: ["慢车占道", "车"],
+        cones: ["施工路锥", "锥"],
+        roadwork: ["施工围挡", "挡"],
+        gantry: ["限高架", "限"],
+        overpass: ["高架桥底", "桥"],
+      };
+      const FAIL_TEXT = {
+        inactive: "当前没有进行中的对局。",
+        "queue-full": "队列暂时已满，等主屏越过一个障碍再投放。",
+        "invalid-type": "无法识别这个障碍。",
+        unavailable: "这个障碍暂时无法安全加入，换一种试试。",
+      };
       const labels = {
         idle: "等待新一局",
         countdown: "准备开始",
@@ -291,6 +419,17 @@
         ended: "本局结束",
       };
       let lastKey = "";
+      let currentState = null;
+      let pendingId = null;
+      let pendingTimer = null;
+
+      arsenalEl.innerHTML = Object.entries(OBSTACLES)
+        .map(
+          ([type, [label, glyph]]) =>
+            `<button type="button" class="obstacle-btn" data-type="${type}" disabled><span class="glyph" aria-hidden="true">${glyph}</span><span>${label}</span><span class="plus" aria-hidden="true">＋</span></button>`,
+        )
+        .join("");
+      const obstacleButtons = [...arsenalEl.querySelectorAll(".obstacle-btn")];
 
       function formatTime(ms) {
         if (!ms) return "";
@@ -310,8 +449,67 @@
         }
       }
 
+      function syncButtons() {
+        const active = Boolean(
+          currentState &&
+            ["countdown", "playing", "paused"].includes(currentState.status),
+        );
+        for (const button of obstacleButtons) {
+          button.disabled = !active || Boolean(pendingId);
+        }
+      }
+
+      function statusFeedback() {
+        if (!currentState) return "等待中控屏开始游戏。";
+        return {
+          idle: "等待主屏开始新一局。",
+          countdown: "准备开始，可以提前投放障碍。",
+          playing: "点选障碍，追加到前方队列。",
+          paused: "游戏已暂停，仍可投放障碍。",
+          ended: "本局已结束，等待主屏开始新一局。",
+        }[currentState.status];
+      }
+
+      function requestObstacle(type) {
+        if (
+          pendingId ||
+          !currentState ||
+          !["countdown", "playing", "paused"].includes(currentState.status)
+        ) {
+          return;
+        }
+        const request = sendObstacleRequest(type);
+        if (!request) return;
+        pendingId = request.id;
+        feedbackEl.textContent = `正在投放：${OBSTACLES[type][0]}…`;
+        syncButtons();
+        window.clearTimeout(pendingTimer);
+        pendingTimer = window.setTimeout(() => {
+          if (pendingId !== request.id) return;
+          pendingId = null;
+          feedbackEl.textContent = "主屏暂未确认；请确认两块屏使用同一车机浏览器。";
+          syncButtons();
+        }, 3000);
+      }
+
+      function handleObstacleResult(result) {
+        if (!pendingId || result.id !== pendingId) return;
+        pendingId = null;
+        window.clearTimeout(pendingTimer);
+        feedbackEl.textContent = result.ok
+          ? `已投放：${OBSTACLES[result.obstacleType][0]}`
+          : FAIL_TEXT[result.reason] || "投放失败，请稍后再试。";
+        syncButtons();
+      }
+
+      arsenalEl.addEventListener("click", (event) => {
+        const button = event.target.closest(".obstacle-btn");
+        if (button && !button.disabled) requestObstacle(button.dataset.type);
+      });
+
       function render(raw) {
         const state = normalizeDisplayState(raw);
+        currentState = state;
         const key = JSON.stringify([
           state?.status,
           state?.obstaclesCleared,
@@ -333,6 +531,8 @@
           metaEl.textContent = "等待中控屏同步数据";
           syncEl.textContent = "尚未收到中控屏数据";
           hintEl.textContent = "请在中控屏打开游戏；两块屏需使用同一车机浏览器。";
+          if (!pendingId) feedbackEl.textContent = "等待中控屏开始游戏。";
+          syncButtons();
           return;
         }
         const value = Math.floor(state.obstaclesCleared);
@@ -341,10 +541,13 @@
         countEl.style.color = "";
         metaEl.textContent = `本局得分 ${state.score} 关 · 第 ${state.stage} 关`;
         syncEl.textContent = `最后同步 ${state.updatedAt ? formatTime(state.updatedAt) : "刚刚"}`;
-        hintEl.textContent = "本屏只读展示，操作请在中控屏进行；开始新一局时累计数会重置。";
+        hintEl.textContent = "点选障碍投放主屏；两屏需共享同一车机浏览器。";
+        if (!pendingId) feedbackEl.textContent = statusFeedback();
         fitCount();
+        syncButtons();
       }
 
+      subscribeObstacleResults(handleObstacleResult);
       render(readDisplayState());
       subscribeDisplayState(render);
       window.setInterval(() => {

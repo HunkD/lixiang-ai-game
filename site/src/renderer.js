@@ -1,4 +1,11 @@
-import { CAR_CONVOY, GATE_HALF_W, PLAYER_X, carConvoyAt, gateEdgesAt } from './wave-core.js';
+import {
+  CAR_CONVOY,
+  GATE_HALF_W,
+  OPPONENT_CAR_SCALE,
+  PLAYER_X,
+  carConvoyAt,
+  gateEdgesAt,
+} from './wave-core.js';
 
 const TAU = Math.PI * 2;
 const DISPLAY_FONT =
@@ -155,24 +162,29 @@ function roundRectPath(ctx, x, y, width, height, radius) {
 }
 
 /** Reusable side-view car sprite, drawn once and stamped into the slow-car lanes. */
-function buildCarSprite() {
+function buildCarSprite(opponent = false) {
+  const resolution = opponent ? OPPONENT_CAR_SCALE : 1;
   const sprite = document.createElement('canvas');
-  sprite.width = 256;
-  sprite.height = 112;
+  sprite.width = Math.round(256 * resolution);
+  sprite.height = Math.round(112 * resolution);
   const ctx = sprite.getContext('2d');
-  const outline = 'rgba(8, 22, 48, 0.72)';
+  if (resolution !== 1) ctx.scale(resolution, resolution);
+  const outline = opponent ? 'rgba(42, 8, 10, 0.82)' : 'rgba(8, 22, 48, 0.72)';
+  const bodyColor = opponent ? '#d63d35' : '#c7e2ff';
+  const sillColor = opponent ? 'rgba(86, 18, 19, 0.62)' : 'rgba(74, 111, 154, 0.6)';
+  const cabinColor = opponent ? '#ad2c27' : '#a9cdf2';
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
 
   // Lower body, with a contrasting side-view outline and a darker sill.
   roundRectPath(ctx, 6, 42, 244, 42, 18);
-  ctx.fillStyle = '#c7e2ff';
+  ctx.fillStyle = bodyColor;
   ctx.fill();
   ctx.strokeStyle = outline;
   ctx.lineWidth = 4;
   ctx.stroke();
   roundRectPath(ctx, 18, 67, 214, 12, 6);
-  ctx.fillStyle = 'rgba(74, 111, 154, 0.6)';
+  ctx.fillStyle = sillColor;
   ctx.fill();
 
   // Roofline and cabin.
@@ -182,7 +194,7 @@ function buildCarSprite() {
   ctx.lineTo(140, 18);
   ctx.quadraticCurveTo(160, 22, 194, 58);
   ctx.closePath();
-  ctx.fillStyle = '#a9cdf2';
+  ctx.fillStyle = cabinColor;
   ctx.fill();
   ctx.strokeStyle = outline;
   ctx.lineWidth = 4;
@@ -278,6 +290,7 @@ export class Renderer {
       [this.theme]: this.buildMascotSprite(this.theme),
     };
     this.carSprite = buildCarSprite();
+    this.opponentCarSprite = buildCarSprite(true);
     this.seedEnvironment();
     this.resize();
   }
@@ -1274,16 +1287,17 @@ export class Renderer {
   drawCarConvoy(ctx, m, xNorm, top, bottom, options = {}) {
     if (!(bottom > top)) return;
     const x = xNorm * m.w;
-    const halfWidth = GATE_HALF_W * m.w;
+    const scale = options.scale ?? 1;
+    const halfWidth = GATE_HALF_W * scale * m.w;
     const left = x - halfWidth;
     const right = x + halfWidth;
     if (right < -m.h * 0.05 || left > m.w + m.h * 0.05) return;
-    const sprite = this.carSprite;
+    const sprite = options.opponent ? this.opponentCarSprite : this.carSprite;
     if (!sprite) return;
     const topY = m.top + top * m.corridorHeight;
     const bottomY = m.top + bottom * m.corridorHeight;
-    const laneHeight = CAR_CONVOY.carHeight * m.corridorHeight;
-    const laneGap = CAR_CONVOY.gap * m.corridorHeight;
+    const laneHeight = CAR_CONVOY.carHeight * scale * m.corridorHeight;
+    const laneGap = CAR_CONVOY.gap * scale * m.corridorHeight;
 
     ctx.save();
     ctx.globalAlpha = options.alpha ?? 1;
@@ -1312,6 +1326,8 @@ export class Renderer {
         const convoy = carConvoyAt(gate, round.elapsed);
         this.drawCarConvoy(ctx, m, xNorm, convoy.top, convoy.bottom, {
           alpha: gate.passed ? 0.84 : 1,
+          scale: convoy.scale,
+          opponent: gate.opponent === true,
         });
         continue;
       }

@@ -6,6 +6,7 @@ import {
   GATE_HALF_W,
   OBSTACLE_MOTION,
   OBSTACLE_STYLE_BY_TYPE,
+  OPPONENT_CAR_SCALE,
   PLAYER_HALF_W,
   PLAYER_RADIUS,
   PLAYER_X,
@@ -13,6 +14,7 @@ import {
   createRound,
   difficultyFor,
   carConvoyAt,
+  carConvoyScale,
   gateEdgesAt,
   generateObstacleChain,
   isChainSolvable,
@@ -272,6 +274,111 @@ test('slow-car convoy shows 2–3 stacked side-view cars without closing the saf
       CAR_CONVOY.step * 0.05,
     'the retracted band is exactly two cars high',
   );
+});
+
+test('opponent slow-car gates are marked and the whole convoy is 2.5x larger', () => {
+  assert.equal(OPPONENT_CAR_SCALE, 2.5);
+  const state = createRound({ rng: mulberry32(51234) });
+  assert.equal(carConvoyScale(state.gates[0]), 1);
+  const added = addObstacleToQueue(state, 'slowcar', mulberry32(61234));
+  assert.equal(added.ok, true);
+  assert.equal(added.gate.opponent, true);
+  assert.equal(carConvoyScale(added.gate), OPPONENT_CAR_SCALE);
+
+  const base = {
+    ...added.gate,
+    seed: 0,
+    arrival: 20,
+    gapTop: 0.2,
+    gapBottom: 0.4,
+  };
+  const normal = { ...base, opponent: false };
+  const big = { ...base, opponent: true };
+  let normalMax = 0;
+  let bigMax = 0;
+  let bigMin = Infinity;
+  for (let index = 0; index <= 120; index += 1) {
+    const time = base.arrival + (OBSTACLE_MOTION.slowcar.period * index) / 120;
+    const normalBand = carConvoyAt(normal, time);
+    const bigBand = carConvoyAt(big, time);
+    normalMax = Math.max(normalMax, normalBand.bottom - normalBand.top);
+    bigMax = Math.max(bigMax, bigBand.bottom - bigBand.top);
+    bigMin = Math.min(bigMin, bigBand.bottom - bigBand.top);
+    assert.ok(bigBand.top >= base.gapBottom - 1e-9, 'the larger convoy never enters the safe gap');
+    assert.ok(bigBand.bottom <= 1 + 1e-9);
+  }
+  assert.ok(Math.abs(normalMax - CAR_CONVOY.totalHeight) < 1e-9);
+  assert.ok(Math.abs(bigMax - CAR_CONVOY.totalHeight * OPPONENT_CAR_SCALE) < 1e-9);
+  assert.ok(
+    Math.abs(
+      bigMin - (CAR_CONVOY.totalHeight - CAR_CONVOY.step) * OPPONENT_CAR_SCALE,
+    ) < 1e-9,
+  );
+
+  const restored = restoreRound(serializeRound(state));
+  assert.ok(restored);
+  assert.equal(restored.gates[restored.gates.length - 1].opponent, true);
+  assert.equal(
+    carConvoyScale(restored.gates[restored.gates.length - 1]),
+    OPPONENT_CAR_SCALE,
+  );
+});
+
+test('opponent slow-car wider and taller body catches a player outside the normal car band', () => {
+  function run(opponent, { y, delta, dt }) {
+    const state = createRound({ rng: mulberry32(8888) });
+    const gate = state.gates[0];
+    Object.assign(gate, {
+      type: 'slowcar',
+      style: 'cars',
+      gapTop: 0.2,
+      gapBottom: 0.48,
+      gapHalf: 0.14,
+      seed: 0,
+    });
+    if (opponent) gate.opponent = true;
+    state.elapsed = gate.arrival - delta * gate.crossTime;
+    state.scroll = 0;
+    state.y = y;
+    setHold(state, true);
+    const events = stepRound(state, dt, mulberry32(7777));
+    return { state, events };
+  }
+
+  const normalHeight = run(false, { y: 0.70, delta: 0.02, dt: 0.02 });
+  const bigHeight = run(true, { y: 0.70, delta: 0.02, dt: 0.02 });
+  assert.equal(normalHeight.state.phase, 'playing');
+  assert.equal(normalHeight.events.some((event) => event.type === 'crash'), false);
+  assert.ok(bigHeight.events.some((event) => event.type === 'crash'));
+  assert.equal(bigHeight.state.phase, 'ended');
+
+  const normalWidth = run(false, { y: 0.50, delta: 0.04, dt: 1 / 120 });
+  const bigWidth = run(true, { y: 0.50, delta: 0.04, dt: 1 / 120 });
+  assert.equal(normalWidth.state.phase, 'playing');
+  assert.ok(bigWidth.events.some((event) => event.type === 'crash'));
+});
+
+test('greedy controller can pass an opponent enlarged slow car above its taller band', () => {
+  for (let seed = 1; seed <= 8; seed += 1) {
+    const state = createRound({ rng: mulberry32(seed * 331) });
+    const added = addObstacleToQueue(state, 'slowcar', mulberry32(seed * 991));
+    assert.equal(added.ok, true);
+    let clearedOpponent = false;
+    let guard = 0;
+    while (state.phase === 'playing' && guard < 400000) {
+      guard += 1;
+      const gate = state.gates[0];
+      assert.ok(gate, 'the queue must not run empty');
+      setHold(state, state.y > (gate.gapTop + gate.gapBottom) / 2 + 0.002);
+      const events = stepRound(state, 1 / 120, mulberry32(seed * 1777 + guard));
+      clearedOpponent = events.some(
+        (event) => event.type === 'gateClear' && event.gateId === added.gate.id,
+      );
+      if (clearedOpponent) break;
+    }
+    assert.equal(state.phase, 'playing', `seed ${seed}: the enlarged car must be passable`);
+    assert.equal(clearedOpponent, true, `seed ${seed}: the opponent slow car should be cleared`);
+  }
 });
 
 test('greedy controller clears a long streaming chain for every tested seed', () => {

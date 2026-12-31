@@ -14,6 +14,7 @@ import {
   addObstacleToQueue,
   createRound,
   difficultyFor,
+  firstInvisibleGateIndex,
   carConvoyAt,
   carConvoyScale,
   gateEdgesAt,
@@ -319,11 +320,10 @@ test('opponent slow-car gates are marked and the whole convoy is 2.5x larger', (
 
   const restored = restoreRound(serializeRound(state));
   assert.ok(restored);
-  assert.equal(restored.gates[restored.gates.length - 1].opponent, true);
-  assert.equal(
-    carConvoyScale(restored.gates[restored.gates.length - 1]),
-    OPPONENT_CAR_SCALE,
-  );
+  const restoredGate = restored.gates.find((gate) => gate.id === added.gate.id);
+  assert.ok(restoredGate);
+  assert.equal(restoredGate.opponent, true);
+  assert.equal(carConvoyScale(restoredGate), OPPONENT_CAR_SCALE);
 });
 
 test('opponent slow-car wider and taller body catches a player outside the normal car band', () => {
@@ -484,19 +484,26 @@ test('clearing one obstacle immediately preloads exactly one new future obstacle
 
 const REMOTE_TYPES = ['slowcar', 'cones', 'roadwork', 'gantry', 'overpass'];
 
-test('second-screen player can add every obstacle type with a reachable generated gap', () => {
+test('second-screen player inserts every obstacle type into the first invisible slot', () => {
   for (const seed of [3, 17, 71, 211]) {
     for (const type of REMOTE_TYPES) {
       const state = createRound({ rng: mulberry32(seed * 613 + 5) });
       const beforeCount = state.gates.length;
-      const previousLastArrival = state.gates[state.gates.length - 1].arrival;
+      const insertionIndex = firstInvisibleGateIndex(state);
+      const firstInvisibleId = state.gates[insertionIndex]?.id;
       const result = addObstacleToQueue(state, type, mulberry32(seed * 811 + 23));
       assert.equal(result.ok, true, `${type} should be addable for seed ${seed}`);
       assert.equal(result.gate.type, type);
       assert.equal(result.gate.style, OBSTACLE_STYLE_BY_TYPE[type]);
       assert.equal(state.gates.length, beforeCount + 1);
-      assert.equal(state.gates[state.gates.length - 1], result.gate);
-      assert.ok(result.gate.arrival > previousLastArrival);
+      assert.ok(insertionIndex >= 0);
+      assert.equal(state.gates[insertionIndex], result.gate);
+      assert.equal(state.gates[insertionIndex + 1]?.id, firstInvisibleId);
+      assert.ok(
+        state.gates.indexOf(result.gate) < state.gates.length - 1,
+        'an insertion must push an existing gate rather than sit at the queue tail',
+      );
+      assert.ok(result.gate.arrival < state.gates[insertionIndex + 1].arrival);
       assert.ok(
         result.gate.gapHalf < state.difficulty.gapHalf,
         `${type} should be harder than the current random difficulty`,
@@ -529,9 +536,11 @@ test('second-screen additions stay reachable late in an active run', () => {
     const { state } = runBot(9100 + index, 6);
     assert.equal(state.phase, 'playing');
     const type = REMOTE_TYPES[index];
+    const insertionIndex = firstInvisibleGateIndex(state);
     const added = addObstacleToQueue(state, type, mulberry32(4700 + index));
     assert.equal(added.ok, true);
-    assert.equal(state.gates[state.gates.length - 1].type, type);
+    assert.equal(state.gates[insertionIndex], added.gate);
+    assert.equal(added.gate.type, type);
     assert.ok(added.gate.gapHalf < state.difficulty.gapHalf);
     assert.ok(
       isChainSolvable({

@@ -61,6 +61,7 @@ const SAFETY_MARGIN = 0.012;
 const MIN_OBSTACLE_BLOCK = 0.09;
 const REMOTE_GAP_RATIO = 0.84;
 const REMOTE_GAP_MIN = 0.125;
+const INVISIBLE_MARGIN = 0.02;
 
 function clamp(value, min, max) {
   return Math.min(max, Math.max(min, value));
@@ -442,14 +443,14 @@ export function setHold(state, hold) {
   state.hold = Boolean(hold);
 }
 
-function projectQueueReach(state, currentY) {
+function projectQueueReach(state, currentY, gates = state.gates) {
   const difficulty = state.difficulty;
   const verticalSpeed = 1 / difficulty.verticalTime;
   let previousTime = state.elapsed;
   let low = clamp(currentY, PLAYER_RADIUS, 1 - PLAYER_RADIUS);
   let high = low;
 
-  for (const gate of state.gates) {
+  for (const gate of gates) {
     const delta = Math.max(0, gate.arrival - previousTime);
     [low, high] = expandReach(low, high, delta, verticalSpeed);
     const half = gatewaySafeHalf(gate, difficulty, gateClearanceSeconds(gate, difficulty));
@@ -467,57 +468,38 @@ function projectQueueReach(state, currentY) {
 }
 
 /**
- * Append one gate to the future queue. The gate is attached after every
- * obstacle that is already visible on the right. Starting from the player's
+ * Append one random gate at the queue tail. Starting from the player's
  * current position, the generator walks the still-upcoming queue first, so
- * the normal random gate always preserves a reachable route. An optional
- * forcedType lets the second-screen player choose the obstacle while still
- * receiving a generated, certified-reachable gap; if that type cannot be
- * reached at the usual spacing, later arrival attempts give the player time
- * to move into its band.
+ * the normal random gate always preserves a reachable route.
  */
-function appendNextObstacle(state, currentY, rng, forcedType = null) {
+function appendNextObstacle(state, currentY, rng) {
   if (state.gates.length === 0) return { ok: false, reason: 'inactive' };
   const difficulty = state.difficulty;
   const verticalSpeed = 1 / difficulty.verticalTime;
   const reach = projectQueueReach(state, currentY);
   const lastGate = state.gates[state.gates.length - 1];
-  const baseArrival =
+  const arrival =
     lastGate.arrival + difficulty.spacing * randomBetween(rng, 0.9, 1.14);
-  const attempts = forcedType ? 6 : 1;
-  let arrival = baseArrival;
-  let low = reach.low;
-  let high = reach.high;
-
-  for (let attempt = 0; attempt < attempts; attempt += 1) {
-    if (attempt > 0) arrival += difficulty.spacing * 0.85;
-    [low, high] = expandReach(
-      reach.low,
-      reach.high,
-      Math.max(0, arrival - reach.previousTime),
-      verticalSpeed,
-    );
-    const built = buildGate({
-      arrival,
-      reachLow: low,
-      reachHigh: high,
-      difficulty,
-      rng,
-      forcedType,
-    });
-    if (!built) continue;
+  const [low, high] = expandReach(
+    reach.low,
+    reach.high,
+    Math.max(0, arrival - reach.previousTime),
+    verticalSpeed,
+  );
+  const built = buildGate({
+    arrival,
+    reachLow: low,
+    reachHigh: high,
+    difficulty,
+    rng,
+  });
+  if (built) {
     const gate = built.gate;
     gate.colorIndex = state.colorCursor;
     gate.crossTime = difficulty.crossTime;
-    if (forcedType) {
-      gate.type = forcedType;
-      gate.style = OBSTACLE_STYLE_BY_TYPE[forcedType];
-      gate.opponent = true;
-    } else {
-      const typeInfo = chooseObstacleType(gate, rng, state.lastType);
-      gate.type = typeInfo.type;
-      gate.style = typeInfo.style;
-    }
+    const typeInfo = chooseObstacleType(gate, rng, state.lastType);
+    gate.type = typeInfo.type;
+    gate.style = typeInfo.style;
     gate.id = state.nextId++;
     state.lastType = gate.type;
     state.gates.push(gate);
@@ -525,7 +507,6 @@ function appendNextObstacle(state, currentY, rng, forcedType = null) {
     return { ok: true, gate };
   }
 
-  if (forcedType) return { ok: false, reason: 'unavailable' };
   const gapHalf = difficulty.gapHalf;
   const center = clamp((low + high) / 2, difficulty.minCenter, difficulty.maxCenter);
   const fallbackGate = {
@@ -546,9 +527,125 @@ function appendNextObstacle(state, currentY, rng, forcedType = null) {
   return { ok: true, gate: fallbackGate };
 }
 
+function gateXNorm(state, gate) {
+  return (
+    PLAYER_X +
+    (gate.arrival - state.elapsed) / gateCrossTime(gate, state.difficulty)
+  );
+}
+
+function gateIsInvisible(state, gate) {
+  return (
+    gateXNorm(state, gate) -
+      GATE_HALF_W * opponentObstacleScale(gate) -
+      INVISIBLE_MARGIN >
+    1
+  );
+}
+
+export function firstInvisibleGateIndex(state) {
+  if (!state || !Array.isArray(state.gates)) return -1;
+  return state.gates.findIndex((gate) => gateIsInvisible(state, gate));
+}
+
+function opponentInsertionArrival(state, scale) {
+  return (
+    state.elapsed +
+    (1 + INVISIBLE_MARGIN + GATE_HALF_W * scale - PLAYER_X) *
+      state.difficulty.crossTime
+  );
+}
+
+function insertionColor(gates, index) {
+  const before = index > 0 ? gates[index - 1].colorIndex : -1;
+  const after = index < gates.length ? gates[index].colorIndex : -1;
+  for (let color = 0; color < GATE_COLORS; color += 1) {
+    if (color !== before && color !== after) return color;
+  }
+  return 0;
+}
+
 /**
- * Second-screen action: append a player-chosen obstacle type to the future
- * queue. The gap is still generated, certified and id-populated by the game.
+ * Second-screen insertion: put the chosen obstacle in front of the first
+ * gate that is still completely off-screen, then push the unseen suffix
+ * just enough to fit. Existing visible obstacles never move. The inserted
+ * gate is generated from the current reachable interval and the resulting
+ * queue is re-checked as a whole, so the shortcut remains demonstrably fair.
+ */
+function insertOpponentObstacle(state, forcedType, rng) {
+  const difficulty = state.difficulty;
+  const verticalSpeed = 1 / difficulty.verticalTime;
+  const gates = state.gates;
+  const firstIndex = firstInvisibleGateIndex(state);
+  if (firstIndex < 0) return { ok: false, reason: 'unavailable' };
+  const firstInvisible = gates[firstIndex];
+  const prefix = gates.slice(0, firstIndex);
+  const reach = projectQueueReach(state, state.y, prefix);
+  const scale = opponentObstacleScale({ opponent: true, type: forcedType });
+  const baseArrival = Math.max(
+    firstInvisible.arrival,
+    opponentInsertionArrival(state, scale),
+  );
+  let built = null;
+  let arrival = baseArrival;
+  for (let attempt = 0; attempt < 6; attempt += 1) {
+    if (attempt > 0) arrival += difficulty.spacing * 0.85;
+    const [low, high] = expandReach(
+      reach.low,
+      reach.high,
+      Math.max(0, arrival - reach.previousTime),
+      verticalSpeed,
+    );
+    const candidate = buildGate({
+      arrival,
+      reachLow: low,
+      reachHigh: high,
+      difficulty,
+      rng,
+      forcedType,
+    });
+    if (candidate) {
+      built = candidate;
+      break;
+    }
+  }
+  if (!built) return { ok: false, reason: 'unavailable' };
+  const colorIndex = insertionColor(gates, firstIndex);
+  for (let gapAttempt = 0; gapAttempt < 5; gapAttempt += 1) {
+    const extraGap = difficulty.spacing * (1 + gapAttempt * 0.4);
+    const shift = arrival - firstInvisible.arrival + extraGap;
+    const newGate = {
+      ...built.gate,
+      colorIndex,
+      crossTime: difficulty.crossTime,
+      type: forcedType,
+      style: OBSTACLE_STYLE_BY_TYPE[forcedType],
+      opponent: true,
+      id: state.nextId,
+    };
+    const shifted = gates
+      .slice(firstIndex)
+      .map((gate) => ({ ...gate, arrival: gate.arrival + shift }));
+    const candidateGates = [...prefix, newGate, ...shifted];
+    if (
+      isChainSolvable({
+        startY: state.y,
+        gates: candidateGates,
+        difficulty,
+      })
+    ) {
+      state.gates = candidateGates;
+      state.nextId += 1;
+      return { ok: true, gate: newGate };
+    }
+  }
+  return { ok: false, reason: 'unavailable' };
+}
+
+/**
+ * Second-screen action: insert a player-chosen obstacle in front of the
+ * first still-invisible gate. The gap is still generated and certified by
+ * the game, and the visible queue is left untouched.
  */
 export function addObstacleToQueue(state, type, rng = Math.random) {
   if (
@@ -563,7 +660,7 @@ export function addObstacleToQueue(state, type, rng = Math.random) {
   if (state.gates.length >= REMOTE_QUEUE_LIMIT) {
     return { ok: false, reason: 'queue-full' };
   }
-  return appendNextObstacle(state, state.y, rng, type);
+  return insertOpponentObstacle(state, type, rng);
 }
 
 function gatewaySafeHalf(gate, difficulty, clearance) {

@@ -1,0 +1,388 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="dark light" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#030616" />
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#edf6ff" />
+    <title>第二屏 · 累计越过 · 波浪试炼</title>
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+    <style>
+      :root {
+        color-scheme: dark light;
+        --bg: #030616;
+        --fg: #f3fbff;
+        --muted: #95aeca;
+        --gold: #ffd27a;
+        --cyan: #77d6ff;
+        --line: rgba(119, 214, 255, 0.22);
+        --panel: rgba(7, 15, 38, 0.72);
+        --dial: rgba(5, 13, 34, 0.94);
+        --glow: rgba(119, 214, 255, 0.22);
+      }
+      @media (prefers-color-scheme: light) {
+        :root {
+          --bg: #edf6ff;
+          --fg: #081b3f;
+          --muted: #3d577f;
+          --gold: #a75b08;
+          --cyan: #0066cc;
+          --line: rgba(10, 60, 140, 0.16);
+          --panel: rgba(255, 255, 255, 0.7);
+          --dial: rgba(255, 255, 255, 0.86);
+          --glow: rgba(71, 145, 255, 0.14);
+        }
+      }
+      * { box-sizing: border-box; }
+      html, body { height: 100%; }
+      body {
+        margin: 0;
+        overflow: hidden;
+        display: grid;
+        place-items: center;
+        background:
+          radial-gradient(circle at 50% 43%, var(--glow), transparent 46%),
+          radial-gradient(circle at 14% 12%, rgba(255, 210, 122, 0.1), transparent 28%),
+          var(--bg);
+        color: var(--fg);
+        font-family: "PingFang SC", "HarmonyOS Sans SC", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif;
+      }
+      .board {
+        position: relative;
+        height: 100%;
+        width: min(100%, 1760px);
+        padding: clamp(18px, 2.6vmin, 34px) clamp(24px, 4vw, 72px) clamp(16px, 2.4vmin, 32px);
+        display: grid;
+        grid-template-rows: auto minmax(0, 1fr) auto;
+        gap: clamp(10px, 1.6vmin, 22px);
+      }
+      .top, .bottom { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+      .brand { display: flex; align-items: center; gap: clamp(10px, 1.2vmin, 16px); min-width: 0; }
+      h1 {
+        margin: 0;
+        font-family: "Avenir Next Condensed", "DIN Alternate", "PingFang SC", sans-serif;
+        font-size: clamp(18px, 2.8vmin, 36px);
+        line-height: 1.08;
+        letter-spacing: 0.02em;
+        white-space: nowrap;
+      }
+      .tools { display: flex; align-items: center; gap: clamp(8px, 1.1vmin, 14px); flex: none; }
+      .status {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        padding: clamp(6px, 0.8vmin, 9px) clamp(10px, 1.3vmin, 16px);
+        border: 1px solid var(--line);
+        border-radius: 999px;
+        background: var(--panel);
+        color: var(--muted);
+        font-size: clamp(12px, 1.35vmin, 16px);
+        font-weight: 600;
+        white-space: nowrap;
+      }
+      .status i {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: currentColor;
+        box-shadow: 0 0 10px currentColor;
+      }
+      .status[data-state="playing"] { color: var(--cyan); }
+      .status[data-state="playing"] i { animation: pulse 1.8s ease-in-out infinite; }
+      .status[data-state="countdown"], .status[data-state="idle"], .status[data-state="paused"] { color: var(--gold); }
+      #fs {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: clamp(7px, 0.9vmin, 10px) clamp(10px, 1.3vmin, 16px);
+        border: 1px solid var(--line);
+        border-radius: 999px;
+        background: var(--panel);
+        color: var(--fg);
+        font: inherit;
+        font-size: clamp(12px, 1.35vmin, 16px);
+        cursor: pointer;
+      }
+      #fs svg {
+        width: 16px;
+        height: 16px;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.8;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+      #fs .x, #fs[aria-pressed="true"] .e { display: none; }
+      #fs[aria-pressed="true"] .x { display: block; }
+      #fs[hidden] { display: none; }
+      .stage {
+        min-height: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: clamp(8px, 1.2vmin, 16px);
+      }
+      .dial {
+        position: relative;
+        display: grid;
+        place-items: center;
+        overflow: hidden;
+        width: min(58vh, 74vmin, 720px, 88vw);
+        aspect-ratio: 1;
+        border-radius: 50%;
+        isolation: isolate;
+      }
+      .dial::before {
+        content: "";
+        position: absolute;
+        inset: 0;
+        border-radius: 50%;
+        background: conic-gradient(
+          from 30deg,
+          transparent 0 8%,
+          var(--gold) 18%,
+          transparent 34%,
+          var(--cyan) 56%,
+          transparent 70%,
+          var(--gold) 84%,
+          transparent 100%
+        );
+        opacity: 0.85;
+        filter: drop-shadow(0 0 18px var(--glow));
+        animation: spin 30s linear infinite;
+      }
+      .dial::after {
+        content: "";
+        position: absolute;
+        inset: 1.1vmin;
+        border-radius: 50%;
+        background: radial-gradient(circle at 50% 35%, var(--dial), var(--bg) 78%);
+        border: 1px solid var(--line);
+        box-shadow: inset 0 0 52px var(--glow);
+        z-index: 1;
+      }
+      .counter {
+        position: relative;
+        z-index: 3;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        line-height: 1;
+        padding: 0 9%;
+      }
+      .counter span:first-child {
+        color: var(--gold);
+        font-size: clamp(12px, 1.7vmin, 22px);
+        font-weight: 700;
+        letter-spacing: 0.3em;
+        padding-left: 0.3em;
+      }
+      .count {
+        font-family: "Avenir Next Condensed", "DIN Alternate", "PingFang SC", sans-serif;
+        font-size: clamp(86px, 26vmin, 320px);
+        font-weight: 900;
+        line-height: 0.88;
+        letter-spacing: -0.02em;
+        font-variant-numeric: tabular-nums;
+        text-shadow: 0 0 44px var(--glow);
+        max-width: 100%;
+        white-space: nowrap;
+      }
+      .unit {
+        margin-top: clamp(2px, 0.5vmin, 7px);
+        color: var(--muted);
+        font-size: clamp(12px, 1.5vmin, 20px);
+        font-weight: 600;
+        letter-spacing: 0.18em;
+      }
+      .meta {
+        margin: 0;
+        text-align: center;
+        color: var(--muted);
+        font-size: clamp(12px, 1.4vmin, 18px);
+        line-height: 1.5;
+        font-variant-numeric: tabular-nums;
+      }
+      .bottom { align-items: flex-end; }
+      .sync {
+        flex: none;
+        color: var(--muted);
+        font-size: clamp(11px, 1.2vmin, 15px);
+        font-family: ui-monospace, "SFMono-Regular", "PingFang SC", monospace;
+        white-space: nowrap;
+      }
+      .hint {
+        margin: 0;
+        color: var(--muted);
+        font-size: clamp(11px, 1.2vmin, 15px);
+        line-height: 1.45;
+        text-align: right;
+      }
+      @keyframes spin { to { transform: rotate(360deg); } }
+      @keyframes pulse { 50% { opacity: 0.35; } }
+      @media (max-width: 660px) {
+        .bottom { flex-direction: column; align-items: flex-start; gap: 4px; }
+        .hint { text-align: left; }
+        #fsText { display: none; }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .dial::before, .status i { animation: none; }
+      }
+    </style>
+  </head>
+  <body>
+    <main class="board" aria-labelledby="pageTitle">
+      <header class="top">
+        <div class="brand">
+          <h1 id="pageTitle">第二屏 · 累计越过</h1>
+        </div>
+        <div class="tools">
+          <span class="status" id="status" data-state="waiting" role="status" aria-live="polite">
+            <i></i><span id="statusText">等待中控屏</span>
+          </span>
+          <button id="fs" type="button" aria-label="进入全屏" aria-pressed="false">
+            <svg class="e" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M9 4.5H4.5V9M15 4.5h4.5V9M9 19.5H4.5V15M15 19.5h4.5V15" />
+            </svg>
+            <svg class="x" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M4.5 9H9V4.5M19.5 9H15V4.5M4.5 15H9v4.5M19.5 15H15v4.5" />
+            </svg>
+            <span id="fsText">全屏</span>
+          </button>
+        </div>
+      </header>
+      <section class="stage" aria-label="累计越过的障碍数量">
+        <div class="dial" id="dial">
+          <div class="counter">
+            <span>本局累计越过</span>
+            <strong class="count" id="count">—</strong>
+            <span class="unit">个障碍</span>
+          </div>
+        </div>
+        <p class="meta" id="meta">等待中控屏同步数据</p>
+      </section>
+      <footer class="bottom">
+        <span class="sync" id="sync">尚未收到中控屏数据</span>
+        <p class="hint" id="hint">请在中控屏打开游戏；两块屏需使用同一车机浏览器。</p>
+      </footer>
+    </main>
+    <script type="module">
+      import {
+        normalizeDisplayState,
+        readDisplayState,
+        subscribeDisplayState,
+      } from "./src/display-sync.js";
+
+      const $ = (id) => document.getElementById(id);
+      const countEl = $("count");
+      const dialEl = $("dial");
+      const statusEl = $("status");
+      const statusText = $("statusText");
+      const syncEl = $("sync");
+      const hintEl = $("hint");
+      const metaEl = $("meta");
+      const labels = {
+        idle: "等待新一局",
+        countdown: "准备开始",
+        playing: "实时同步中",
+        paused: "游戏已暂停",
+        ended: "本局结束",
+      };
+      let lastKey = "";
+
+      function formatTime(ms) {
+        if (!ms) return "";
+        const date = new Date(ms);
+        const pad = (value) => String(value).padStart(2, "0");
+        return `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+      }
+
+      function fitCount() {
+        if (!dialEl.clientWidth || statusEl.dataset.state === "waiting") return;
+        countEl.style.fontSize = "";
+        const limit = dialEl.clientWidth * 0.76;
+        const width = countEl.scrollWidth;
+        if (width > limit) {
+          const size = parseFloat(getComputedStyle(countEl).fontSize);
+          countEl.style.fontSize = `${(size * limit) / width}px`;
+        }
+      }
+
+      function render(raw) {
+        const state = normalizeDisplayState(raw);
+        const key = JSON.stringify([
+          state?.status,
+          state?.obstaclesCleared,
+          state?.score,
+          state?.stage,
+          state?.stageProgress,
+          state?.updatedAt,
+        ]);
+        if (key === lastKey) return;
+        lastKey = key;
+        const status = state ? state.status : "waiting";
+        statusEl.dataset.state = status;
+        statusText.textContent = state ? labels[status] : "等待中控屏";
+        if (!state) {
+          countEl.textContent = "—";
+          countEl.style.fontSize = "clamp(72px, 14vmin, 170px)";
+          countEl.style.fontWeight = "300";
+          countEl.style.color = "var(--muted)";
+          metaEl.textContent = "等待中控屏同步数据";
+          syncEl.textContent = "尚未收到中控屏数据";
+          hintEl.textContent = "请在中控屏打开游戏；两块屏需使用同一车机浏览器。";
+          return;
+        }
+        const value = Math.floor(state.obstaclesCleared);
+        countEl.textContent = value.toLocaleString("zh-CN");
+        countEl.style.fontWeight = "";
+        countEl.style.color = "";
+        metaEl.textContent = `本局得分 ${state.score} 关 · 第 ${state.stage} 关`;
+        syncEl.textContent = `最后同步 ${state.updatedAt ? formatTime(state.updatedAt) : "刚刚"}`;
+        hintEl.textContent = "本屏只读展示，操作请在中控屏进行；开始新一局时累计数会重置。";
+        fitCount();
+      }
+
+      render(readDisplayState());
+      subscribeDisplayState(render);
+      window.setInterval(() => {
+        if (!document.hidden) render(readDisplayState());
+      }, 700);
+      document.addEventListener("visibilitychange", () => {
+        if (!document.hidden) render(readDisplayState());
+      });
+      window.addEventListener("resize", fitCount);
+
+      const fsRoot = document.documentElement;
+      const fsBtn = $("fs");
+      const fsText = $("fsText");
+      const fsEnabled = document.fullscreenEnabled || document.webkitFullscreenEnabled;
+      if (!fsEnabled) {
+        fsBtn.hidden = true;
+      } else {
+        const setFsState = () => {
+          const on = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+          fsBtn.setAttribute("aria-pressed", String(on));
+          fsBtn.setAttribute("aria-label", on ? "退出全屏" : "进入全屏");
+          fsText.textContent = on ? "退出全屏" : "全屏";
+        };
+        fsBtn.addEventListener("click", async () => {
+          try {
+            if (document.fullscreenElement || document.webkitFullscreenElement) {
+              await (document.exitFullscreen?.() || document.webkitExitFullscreen?.());
+            } else {
+              await (fsRoot.requestFullscreen?.() || fsRoot.webkitRequestFullscreen?.());
+            }
+          } catch {
+            // Fullscreen can be rejected by the vehicle browser.
+          }
+          setFsState();
+        });
+        document.addEventListener("fullscreenchange", setFsState);
+        document.addEventListener("webkitfullscreenchange", setFsState);
+      }
+    </script>
+  </body>
+</html>

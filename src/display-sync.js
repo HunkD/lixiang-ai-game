@@ -191,11 +191,13 @@ export function publishObstacleResult(raw) {
 }
 
 function subscribeControl(kind, key, normalize, callback) {
-  let lastId = readStored(key, normalize)?.id ?? null;
+  const seen = new Set();
+  const initial = readStored(key, normalize);
+  if (initial) seen.add(initial.id);
   const deliver = (raw) => {
     const value = normalize(raw);
-    if (!value || value.id === lastId) return;
-    lastId = value.id;
+    if (!value || seen.has(value.id)) return;
+    seen.add(value.id);
     callback(value);
   };
   const onStorage = (event) => {

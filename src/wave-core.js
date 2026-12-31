@@ -46,6 +46,8 @@ const EPSILON = 1e-9;
 const SUBSTEP_SECONDS = 1 / 120;
 const SAFETY_MARGIN = 0.012;
 const MIN_OBSTACLE_BLOCK = 0.09;
+const REMOTE_GAP_RATIO = 0.84;
+const REMOTE_GAP_MIN = 0.125;
 
 function clamp(value, min, max) {
   return Math.min(max, Math.max(min, value));
@@ -180,11 +182,20 @@ function centerBoundsForType(type, gapHalf) {
  * set of positions still reachable immediately after crossing this gate.
  */
 function buildGate({ arrival, reachLow, reachHigh, difficulty, rng, forcedType = null }) {
-  const gapHalf = clamp(
-    difficulty.gapHalf + (rng() - 0.5) * 0.024,
-    0.135,
-    difficulty.gapHalf + 0.02,
-  );
+  // Opponent-added obstacles are deliberately harder than the random stream:
+  // their safe gap is about 16% narrower at the same difficulty. Reachability
+  // is still computed with this actual gap, so the generated route stays fair.
+  const gapHalf = forcedType
+    ? clamp(
+        difficulty.gapHalf * REMOTE_GAP_RATIO + (rng() - 0.5) * 0.016,
+        REMOTE_GAP_MIN,
+        difficulty.gapHalf,
+      )
+    : clamp(
+        difficulty.gapHalf + (rng() - 0.5) * 0.024,
+        0.135,
+        difficulty.gapHalf + 0.02,
+      );
   const half = safeCenterHalfWidth(gapHalf, difficulty);
   if (half <= 0.02) return null;
 

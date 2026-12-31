@@ -7,6 +7,7 @@ import {
   OBSTACLE_MOTION,
   OBSTACLE_STYLE_BY_TYPE,
   OPPONENT_CAR_SCALE,
+  OPPONENT_GATE_SCALE,
   PLAYER_HALF_W,
   PLAYER_RADIUS,
   PLAYER_X,
@@ -18,6 +19,7 @@ import {
   gateEdgesAt,
   generateObstacleChain,
   isChainSolvable,
+  opponentObstacleScale,
   restoreRound,
   serializeRound,
   setHold,
@@ -379,6 +381,60 @@ test('greedy controller can pass an opponent enlarged slow car above its taller 
     assert.equal(state.phase, 'playing', `seed ${seed}: the enlarged car must be passable`);
     assert.equal(clearedOpponent, true, `seed ${seed}: the opponent slow car should be cleared`);
   }
+});
+
+test('other opponent gate types are 2x wide and the controller can pass them', () => {
+  const types = ['cones', 'roadwork', 'gantry', 'overpass'];
+  for (const type of types) {
+    for (let seed = 1; seed <= 4; seed += 1) {
+      const state = createRound({ rng: mulberry32(seed * 507 + 11) });
+      assert.equal(opponentObstacleScale(state.gates[0]), 1);
+      const added = addObstacleToQueue(state, type, mulberry32(seed * 733 + 5));
+      assert.equal(added.ok, true);
+      assert.equal(added.gate.opponent, true);
+      assert.equal(opponentObstacleScale(added.gate), OPPONENT_GATE_SCALE);
+      assert.equal(OPPONENT_GATE_SCALE, 2);
+      let clearedOpponent = false;
+      let guard = 0;
+      while (state.phase === 'playing' && guard < 400000) {
+        guard += 1;
+        const gate = state.gates[0];
+        assert.ok(gate);
+        setHold(state, state.y > (gate.gapTop + gate.gapBottom) / 2 + 0.002);
+        const events = stepRound(state, 1 / 120, mulberry32(seed * 1777 + guard));
+        clearedOpponent = events.some(
+          (event) => event.type === 'gateClear' && event.gateId === added.gate.id,
+        );
+        if (clearedOpponent) break;
+      }
+      assert.equal(state.phase, 'playing', `${type} seed ${seed}: the 2x gate must be passable`);
+      assert.equal(clearedOpponent, true, `${type} seed ${seed}: the added gate should be cleared`);
+    }
+  }
+
+  function collide(opponent) {
+    const state = createRound({ rng: mulberry32(7002) });
+    const gate = state.gates[0];
+    Object.assign(gate, {
+      type: 'roadwork',
+      style: 'gate',
+      gapTop: 0.3,
+      gapBottom: 0.7,
+      gapHalf: 0.2,
+      seed: 0,
+    });
+    if (opponent) gate.opponent = true;
+    state.elapsed = gate.arrival - 0.04 * gate.crossTime;
+    state.scroll = 0;
+    state.y = 0.2;
+    setHold(state, true);
+    return { state, events: stepRound(state, 1 / 120, mulberry32(999)) };
+  }
+
+  const normal = collide(false);
+  const big = collide(true);
+  assert.equal(normal.state.phase, 'playing');
+  assert.ok(big.events.some((event) => event.type === 'crash'));
 });
 
 test('greedy controller clears a long streaming chain for every tested seed', () => {

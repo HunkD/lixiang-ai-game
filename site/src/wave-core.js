@@ -29,11 +29,17 @@ export const CAR_CONVOY = Object.freeze({
   totalHeight: 3 * CAR_LANE_HEIGHT + 2 * CAR_LANE_GAP,
 });
 export const OPPONENT_CAR_SCALE = 2.5;
+export const OPPONENT_GATE_SCALE = 2;
 
 export function carConvoyScale(gate) {
   return gate && gate.opponent === true && gate.type === 'slowcar'
     ? OPPONENT_CAR_SCALE
     : 1;
+}
+
+export function opponentObstacleScale(gate) {
+  if (!gate || gate.opponent !== true) return 1;
+  return gate.type === 'slowcar' ? OPPONENT_CAR_SCALE : OPPONENT_GATE_SCALE;
 }
 
 // Vertical "stretch" for each obstacle type. The movement always withdraws
@@ -101,7 +107,7 @@ function gateCrossTime(gate, difficulty) {
 /** Seconds of horizontal overlap between one obstacle and the player. */
 function gateClearanceSeconds(gate, difficulty) {
   return (
-    (GATE_HALF_W * carConvoyScale(gate) + PLAYER_HALF_W) *
+    (GATE_HALF_W * opponentObstacleScale(gate) + PLAYER_HALF_W) *
     gateCrossTime(gate, difficulty)
   );
 }
@@ -618,7 +624,7 @@ export function stepRound(state, dt, rng = Math.random) {
       const gateX = PLAYER_X + (gate.arrival - state.elapsed) / gateCrossTime(gate, difficulty);
       const overlapping =
         Math.abs(gateX - PLAYER_X) <=
-        GATE_HALF_W * carConvoyScale(gate) + PLAYER_HALF_W + EPSILON;
+        GATE_HALF_W * opponentObstacleScale(gate) + PLAYER_HALF_W + EPSILON;
       if (!overlapping) continue;
       let insideGap;
       if (gate.style === 'cars') {
